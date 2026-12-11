@@ -359,3 +359,58 @@ def outlook(league_id: Optional[str] = None, season: Optional[int] = None,
                    median=s["median"], round_weeks=s["round_weeks"]) if fx else {}
     return {"season": season, "week": week, "settings": s, "teams": teams, "sim": sim,
             "weeks_left": weeks_left, "fixtures": fx}
+
+
+def bracket_title_odds(teams: dict, bracket: List[dict], r2o: Dict[int, str],
+                       round_weeks: List[int], n_sims: int = 10000, seed: int = 7) -> Dict[str, float]:
+    """{owner: title %} once the regular season is over and Sleeper's winners
+    bracket is set: plays the real bracket from where it stands. A match with
+    a winner already recorded keeps it; every other match is played on each
+    team's mean/sd (a two-week round scores both weeks). Points already banked
+    in a round still being played are not counted — the rest of the round is
+    treated as unplayed. {} when there's no bracket to play."""
+    by_m = {int(m["m"]): m for m in bracket or [] if m.get("m") is not None}
+    final = next((m for m in by_m.values() if m.get("p") == 1), None)
+    if final is None:
+        return {}
+    rw = list(round_weeks) or [1]
+    rng = random.Random(seed)
+
+    def owner(rid):
+        return r2o.get(int(rid)) if rid is not None else None
+
+    def play(m, memo):
+        mid = int(m["m"])
+        if mid in memo:
+            return memo[mid]
+        a, b = side(m, "t1", memo), side(m, "t2", memo)
+        if m.get("w") is not None:
+            w = owner(m["w"])
+            res = (w, b if w == a else a)
+        elif a is None or b is None or a not in teams or b not in teams:
+            res = (a or b, b if a else None)
+        else:
+            wks = rw[min(int(m.get("r") or 1) - 1, len(rw) - 1)]
+            sa = sum(rng.gauss(teams[a]["mean"], teams[a]["sd"]) for _ in range(wks))
+            sb = sum(rng.gauss(teams[b]["mean"], teams[b]["sd"]) for _ in range(wks))
+            res = (a, b) if sa >= sb else (b, a)
+        memo[mid] = res
+        return res
+
+    def side(m, key, memo):
+        if m.get(key) is not None:
+            return owner(m[key])
+        src = m.get(f"{key}_from") or {}
+        for k, idx in (("w", 0), ("l", 1)):
+            if k in src and int(src[k]) in by_m:
+                return play(by_m[int(src[k])], memo)[idx]
+        return None
+
+    wins: Dict[str, int] = {}
+    for _ in range(n_sims):
+        champ = play(final, {})[0]
+        if champ:
+            wins[champ] = wins.get(champ, 0) + 1
+    if not wins:
+        return {}
+    return {o: round(100 * c / n_sims, 1) for o, c in wins.items()}

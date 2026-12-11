@@ -1111,11 +1111,6 @@ def get_luck():
     return season.luck()
 
 
-@st.cache_data(ttl=900, show_spinner="Simulating the rest of the season…")
-def get_playoff_odds():
-    return season.playoff_odds(playoff_teams=PLAYOFF_TEAMS)
-
-
 def _no_season_yet(what: str) -> bool:
     """Shared empty state for every results-driven page. True (and renders a
     note) when no regular-season game has been played yet — these pages are
@@ -1210,7 +1205,7 @@ def render_power() -> None:
     st.markdown(theme.section_head('Power <span class="g">Rankings</span>',
                                     'record &middot; scoring &middot; form', page=True), unsafe_allow_html=True)
     st.caption("Driven by what's actually happened: 45% win rate, 35% scoring, 20% recent form. "
-               "Separate from Title Odds, which is a pre-season keeper-strength model.")
+               "Separate from Playoff and Title Odds, which simulate the games still to play.")
     if _no_season_yet("Power rankings"):
         return
 
@@ -1254,27 +1249,41 @@ def render_power() -> None:
     st.caption("“vs. Standings” compares power rank to where the record has them — "
                "green means the record undersells them.")
 
-    st.markdown(theme.section_head('Playoff Odds', '10,000 simulations'), unsafe_allow_html=True)
-    st.caption(f"10,000 simulations of every remaining game, drawn from each team's own "
-               f"scoring average and volatility. Top {PLAYOFF_TEAMS} make it.")
-    odds = get_playoff_odds()
-    if odds:
+    st.markdown(theme.section_head('Playoff &amp; Title Odds', '10,000 simulations'), unsafe_allow_html=True)
+    odds = get_title_odds()
+    if odds["teams"]:
+        st.caption(f"The rest of the season on the real schedule, then the bracket, 10,000 times — the same "
+               f"sim as the Playoffs page. Top {PLAYOFF_TEAMS} make it." if odds["source"] == "sim" else
+               "The regular season is done: the bracket as it stands, played out 10,000 times. "
+               "Points already scored in a round still being played aren't counted yet.")
+    else:
+        st.caption("Nothing left to simulate yet.")
+    if odds["teams"]:
+        rec = {r["owner"]: r for r in get_standings()}
         obody = []
-        for r in odds:
-            pct = r["odds"]
+        for o, v in sorted(odds["teams"].items(),
+                           key=lambda kv: (-kv[1]["playoff_pct"], -kv[1].get("title_pct", 0),
+                                           kv[1]["avg_seed"] or 99)):
+            pct, title = v["playoff_pct"], v.get("title_pct", 0.0)
             color = ("var(--teal)" if pct >= 75 else "var(--amber)" if pct >= 25 else "var(--red)")
+            r = rec.get(o, {})
+            seed = f'{v["avg_seed"]:.1f}' if odds["source"] == "sim" else (f'#{v["avg_seed"]}' if v["avg_seed"] else "&mdash;")
+            bar = title if odds["source"] == "bracket" else pct
             obody.append(
-                f'<tr><td class="pl">{config.manager_name(r["owner"])}</td>'
-                f'<td class="num" style="font-family:var(--font-display);font-weight:600;font-size:16px;color:{color};">{pct:.0f}%</td>'
-                f'<td class="num">{r["current_wins"]}</td>'
-                f'<td class="num">{r["proj_wins"]:.1f}</td>'
+                f'<tr><td class="pl">{config.manager_name(o)}</td>'
+                f'<td class="num" style="font-family:var(--font-display);font-weight:600;font-size:16px;color:{color};">'
+                f'{(f"{pct:.0f}%" if odds["source"] == "sim" else ("In" if pct else "Out"))}</td>'
+                f'<td class="num">{title:.0f}%</td>'
+                f'<td class="num">{r.get("wins", 0)}&ndash;{r.get("losses", 0)}</td>'
+                f'<td class="num">{seed}</td>'
                 f'<td style="min-width:120px;"><div class="burnbar-track">'
-                f'<div class="burnbar-fill" style="width:{pct:.0f}%;background:{color};"></div>'
+                f'<div class="burnbar-fill" style="width:{bar:.0f}%;background:{color};"></div>'
                 f'</div></td></tr>'
             )
         st.markdown(
             '<div class="neonwrap"><table class="lb"><thead><tr>'
-            '<th>Team</th><th>Playoff Odds</th><th>Wins Now</th><th>Proj. Wins</th><th></th>'
+            '<th>Team</th><th>Playoffs</th><th>Title</th><th>Record</th>'
+            f'<th>{"Avg seed" if odds["source"] == "sim" else "Seed"}</th><th></th>'
             f'</tr></thead><tbody>{"".join(obody)}</tbody></table></div>',
             unsafe_allow_html=True,
         )
@@ -3779,6 +3788,12 @@ def build_championship_odds():
     tot = sum(exps.values())
     fair = {o: exps[o] / tot for o in power}
     keeprank = {o: i + 1 for i, o in enumerate(sorted(talent, key=talent.get, reverse=True))}
+    # Once games are played the win shares come from the playoff model (the
+    # rest of the season, then the bracket) — the same numbers as Standings
+    # and the Playoffs page. Before kickoff the keeper line above stands.
+    sim = get_title_odds()["teams"]
+    if sim:
+        fair = {o: sim.get(o, {}).get("title_pct", 0.0) / 100 for o in fair}
 
     def american(p):
         p = min(0.95, max(0.01, p * 1.16))  # ~16% overround (the house edge)
@@ -3788,7 +3803,7 @@ def build_championship_odds():
     for o in sorted(fair, key=fair.get, reverse=True):
         rows.append({
             "Team": config.manager_name(o),
-            "Odds": american(fair[o]),
+            "Odds": american(fair[o]) if fair[o] > 0 or not sim else "OUT",  # eliminated
             "Win %": round(fair[o] * 100, 1),
             "Record": f"{record[o][0]}-{record[o][1]}",
             "KeeperRk": keeprank[o],
@@ -3801,6 +3816,47 @@ def build_championship_odds():
 @st.cache_data(ttl=900, show_spinner="Simulating the rest of the season…")
 def get_playoff_outlook(me):
     return playoffs.outlook(me=me)
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def get_title_odds() -> dict:
+    """One playoff model for every odds table: {"source", "teams"} where teams
+    is {owner: {playoff_pct, title_pct, avg_seed|None}}.
+
+    source "sim": regular-season weeks remain — the Playoffs page's sim plays
+    them out on the real schedule, then the bracket. source "bracket": the
+    regular season is over and Sleeper's winners bracket is set — the bracket
+    is played from where it stands (decided matches kept). None: no games yet
+    or nothing to play (the pre-season keeper line stands in)."""
+    if not season.current_week():
+        return {"source": None, "teams": {}}
+    try:
+        out = get_playoff_outlook(None)
+    except Exception:  # noqa: BLE001
+        return {"source": None, "teams": {}}
+    sim = (out.get("sim") or {}).get("teams") or {}
+    if sim and all("title_pct" in v for v in sim.values()):
+        return {"source": "sim", "teams": sim}
+    try:
+        lid = LEAGUE["sleeper_league_id"]
+        r2o = {int(r["roster_id"]): str(r.get("owner_id")) for r in sleeper.get_rosters(lid) or []}
+        bracket = sleeper.get_winners_bracket(lid) or []
+        pct = playoffs.bracket_title_odds(out.get("teams") or {}, bracket, r2o,
+                                          (out.get("settings") or {}).get("round_weeks") or [1])
+    except Exception:  # noqa: BLE001
+        pct = {}
+    if not pct:
+        return {"source": None, "teams": {}}
+    # seeds straight off round one of a fixed 4-team bracket (1v4, 2v3)
+    seeds = {}
+    r1 = sorted((m for m in bracket if m.get("r") == 1 and m.get("t1") and m.get("t2")), key=lambda m: m["m"])
+    if len(r1) == 2:
+        order = [r1[0]["t1"], r1[1]["t1"], r1[1]["t2"], r1[0]["t2"]]
+        seeds = {r2o.get(int(rid)): i + 1 for i, rid in enumerate(order)}
+    in_bracket = {r2o.get(int(m[k])) for m in bracket for k in ("t1", "t2") if m.get(k)}
+    teams = {o: {"playoff_pct": 100 if o in in_bracket else 0, "title_pct": pct.get(o, 0.0),
+                 "avg_seed": seeds.get(o)} for o in (out.get("teams") or {})}
+    return {"source": "bracket", "teams": teams}
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -3830,9 +3886,14 @@ def render_playoffs() -> None:
 
 def render_odds() -> None:
     st.markdown(f'<h2 class="two-tone">{SEASON} <span class="g">Title Odds</span></h2>', unsafe_allow_html=True)
-    st.caption("For fun — rosters reset at the draft, so this prices each team on "
-               "what carries over: three seasons of results plus keeper strength "
-               "and value. A Vegas-style line, juice included. Not a real sportsbook.")
+    src = get_title_odds()["source"]
+    st.caption("For fun — a Vegas-style line, juice included. Not a real sportsbook. "
+               + ("From the playoff sim: the rest of the season and the bracket, 10,000 times."
+                  if src == "sim" else
+                  "From the bracket as it stands, played out 10,000 times."
+                  if src == "bracket" else
+                  "Pre-season: rosters reset at the draft, so this prices each team on what "
+                  "carries over — three seasons of results plus keeper strength and value."))
     rows = build_championship_odds()
     body = []
     n = len(rows)
