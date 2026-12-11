@@ -61,13 +61,38 @@ mock_draft_rookie_factor: 0.4
 
 # Next season's draft-order lottery. Ball weights, most to least, assigned to
 # 10 tiers in this order:
-#   1. "Chase for the Pick" winner — the consolation bracket's (Sleeper
-#      losers_bracket) placement-1 winner. Highest weight.
+#   1. "Chase for the Pick" winner — computed from weekly points under the
+#      `playoffs:` format below (NOT Sleeper's losers bracket, which only
+#      half-models the Chase). Highest weight.
 #   2-9. The remaining 8 teams (everyone except the two below), by THIS
 #      season's regular-season record, worst to best.
-#   10. The league champion (winners_bracket placement-1 winner). Lowest weight.
+#   10. The league champion (the title game). Lowest weight.
 lottery:
   weights: [640, 320, 160, 80, 40, 20, 8, 4, 2, 1]
+
+# The playoff format (the league's own bracket graphic) — drives the playoff
+# Home and decides the Chase winner for the lottery (kreeper/playoff_home.py).
+# Seeds are Sleeper's (records incl. the weekly median game, ties on points
+# for). Every game is decided by points scored in its weeks; a tie on points
+# goes to the higher regular-season seed (`tiebreak: higher_seed`, the only
+# option so far).
+# ASSUMED, NOT YET CONFIRMED by the commissioner: the Chase schedule (inferred
+# from last year's score sizes) and the tiebreak. Fix a week here and the page
+# and the lottery follow. While `confirmed: false` the page shows a small
+# "format assumed" footnote; set it true once he's confirmed it.
+playoffs:
+  confirmed: false
+  championship:             # seeds 1-4 — this side IS Sleeper's winners bracket
+    semis: [[1, 4], [2, 3]]
+    semi_weeks: [14, 15]    # two-week total
+    title_weeks: [16, 17]   # two-week total
+  chase:                    # "Chase for the Pick", seeds 5-10
+    pairs: [[5, 8], [6, 7], [9, 10]]
+    round1_weeks: [14, 15]  # two-week total
+    three_way_week: 16      # the three winners, one week, own score each
+    advance: 2              # top two scores go on
+    final_week: 17          # head to head
+  tiebreak: higher_seed
 
 # Managers — Sleeper user_id -> display info. `name` is the friendly name shown in the app.
 managers:

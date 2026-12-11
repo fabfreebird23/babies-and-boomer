@@ -2966,7 +2966,7 @@ def _lottery_weights() -> list:
 def _lottery_rules_caption() -> str:
     w = _lottery_weights()
     return (f"**{SEASON}'s results set the {SEASON+1} draft lottery.** \"Chase for the Pick\" "
-            f"winner (the consolation bracket's champion) gets the most balls ({w[0]}); the "
+            f"winner (seeds 5-10: round 1, a Wk-16 three-way, a Wk-17 final) gets the most balls ({w[0]}); the "
             f"league champion gets the fewest ({w[-1]}); the remaining 8 teams are seeded by "
             f"regular-season record, worst to best, at {', '.join(str(x) for x in w[1:-1])} "
             "balls. The draw sets a **selection order** — 1st choice picks any draft slot they "
@@ -3064,8 +3064,8 @@ def _render_lottery_conduct() -> None:
     from kreeper import lottery
     tiers = lottery.final_tiers()
     if not tiers:
-        st.error("Season shows complete but tiers couldn't be computed — check the winners/"
-                 "losers bracket on Sleeper.")
+        st.error("Season shows complete but tiers couldn't be computed — check the "
+                 "`playoffs:` format in config.yaml against the weekly scores on Sleeper.")
         return
 
     total = sum(t["weight"] for t in tiers.values())

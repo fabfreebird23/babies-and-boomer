@@ -85,10 +85,13 @@ def _rosters():
     ]
 
 
+def _decided(champ, chase):
+    return patch.object(lottery, "_decided", return_value=(champ, chase))
+
+
 def test_final_tiers_assigns_highest_weight_to_chase_winner_and_lowest_to_champion():
     with patch.object(lottery.sleeper, "get_rosters", return_value=_rosters()), \
-         patch.object(lottery.sleeper, "get_winners_bracket", return_value=_bracket(1, 2)), \
-         patch.object(lottery, "_losers_bracket", return_value=_bracket(3, 4)), \
+         _decided("champ", "chase"), \
          patch.object(lottery, "_weights", return_value=[640, 320, 160, 80]):
         tiers = lottery.final_tiers("fake_league")
 
@@ -102,19 +105,35 @@ def test_final_tiers_assigns_highest_weight_to_chase_winner_and_lowest_to_champi
 
 
 def test_final_tiers_none_when_brackets_are_undecided():
-    with patch.object(lottery.sleeper, "get_rosters", return_value=_rosters()), \
-         patch.object(lottery.sleeper, "get_winners_bracket", return_value=[]), \
-         patch.object(lottery, "_losers_bracket", return_value=[]):
+    with patch.object(lottery.sleeper, "get_rosters", return_value=_rosters()), _decided(None, None):
         assert lottery.final_tiers("fake_league") is None
 
 
 def test_season_is_complete_requires_both_brackets_decided():
-    with patch.object(lottery.sleeper, "get_rosters", return_value=_rosters()), \
-         patch.object(lottery.sleeper, "get_winners_bracket", return_value=_bracket(1, 2)), \
-         patch.object(lottery, "_losers_bracket", return_value=[]):
+    with _decided("champ", None):
         assert lottery.season_is_complete("fake_league") is False
+    with _decided("champ", "chase"):
+        assert lottery.season_is_complete("fake_league") is True
 
+
+def test_chase_winner_comes_from_the_computed_bracket_not_sleepers_losers_bracket():
+    """Sleeper's losers bracket says roster 4 won its placement game; under
+    B&B's format the computed Chase (three-way + final) says "chase" did."""
+    from kreeper import playoff_home
+    res = {"champion": "champ", "runner_up": "runner", "chase_winner": "chase", "seeds": []}
+    with patch.object(lottery.sleeper, "get_rosters", return_value=_rosters()), \
+         patch.object(lottery, "_losers_bracket", return_value=_bracket(4, 3)), \
+         patch.object(playoff_home, "final_results", return_value=res), \
+         patch.object(lottery, "_weights", return_value=[640, 320, 160, 80]):
+        tiers = lottery.final_tiers("fake_league")
+    assert tiers["chase"]["weight"] == 640
+    assert tiers["chaseloser"]["weight"] == 320
+
+
+def test_champion_falls_back_to_sleeper_when_the_computation_fails():
+    from kreeper import playoff_home
     with patch.object(lottery.sleeper, "get_rosters", return_value=_rosters()), \
          patch.object(lottery.sleeper, "get_winners_bracket", return_value=_bracket(1, 2)), \
-         patch.object(lottery, "_losers_bracket", return_value=_bracket(3, 4)):
-        assert lottery.season_is_complete("fake_league") is True
+         patch.object(playoff_home, "final_results", side_effect=RuntimeError("down")):
+        assert lottery._decided("x") == ("champ", None)
+        assert lottery.season_is_complete("x") is False

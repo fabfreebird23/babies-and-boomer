@@ -3,11 +3,15 @@
 Ball weights are assigned to 10 tiers (config.yaml `lottery.weights`, most to
 least):
 
-  1.   "Chase for the Pick" winner — the consolation bracket's (Sleeper
-       losers_bracket) placement-1 winner.
+  1.   "Chase for the Pick" winner — computed by kreeper/playoff_home.py from
+       weekly points (round 1, the Wk-16 three-way, the Wk-17 final). NOT
+       Sleeper's losers-bracket placement game: Sleeper only half-models the
+       Chase (no 9 v 10 bracket slot, no three-way), so its p==1 winner is
+       the wrong team under this format.
   2-9. The remaining 8 teams, by THIS season's regular-season record,
        worst to best.
-  10.  The league champion (winners_bracket placement-1 winner).
+  10.  The league champion (the title game, also from weekly points; Sleeper's
+       winners-bracket placement-1 winner only as a fallback).
 
 The lottery itself determines a SELECTION order, not a draft slot directly:
 position 1 gets first choice of any of the 10 draft slots, position 2 chooses
@@ -65,13 +69,28 @@ def _placement_winner(bracket: List[dict], r2o: Dict[int, str]) -> Optional[str]
     return None
 
 
+def _decided(league_id: str) -> Tuple[Optional[str], Optional[str]]:
+    """(champion, Chase winner) owner ids, None while undecided.
+
+    Both come from playoff_home.final_results — the bracket computed from
+    final weekly points under config.yaml's `playoffs:` format. The Chase
+    winner is never read from Sleeper's losers bracket (wrong under B&B's
+    format: see the module note); the champion falls back to Sleeper's
+    winners-bracket placement game only if the computation fails."""
+    try:
+        from . import playoff_home
+        res = playoff_home.final_results(league_id)
+        return res.get("champion"), res.get("chase_winner")
+    except Exception:  # noqa: BLE001
+        r2o = _roster_to_owner(league_id)
+        return _placement_winner(sleeper.get_winners_bracket(league_id), r2o), None
+
+
 def season_is_complete(league_id: Optional[str] = None) -> bool:
-    """True once both the championship AND the Chase-for-the-Pick game have a
+    """True once both the championship AND the Chase for the Pick have a
     decided winner — that's everything final_tiers() needs."""
     league_id = league_id or config.league()["sleeper_league_id"]
-    r2o = _roster_to_owner(league_id)
-    champ = _placement_winner(sleeper.get_winners_bracket(league_id), r2o)
-    chase = _placement_winner(_losers_bracket(league_id), r2o)
+    champ, chase = _decided(league_id)
     return champ is not None and chase is not None
 
 
@@ -91,9 +110,7 @@ def final_tiers(league_id: Optional[str] = None) -> Optional[Dict[str, dict]]:
     """owner_id -> {"weight", "tier", "rank"} for a COMPLETED season, or None
     if the champion / Chase-for-the-Pick winner isn't decided yet."""
     league_id = league_id or config.league()["sleeper_league_id"]
-    r2o = _roster_to_owner(league_id)
-    champ = _placement_winner(sleeper.get_winners_bracket(league_id), r2o)
-    chase = _placement_winner(_losers_bracket(league_id), r2o)
+    champ, chase = _decided(league_id)
     if champ is None or chase is None:
         return None
 
