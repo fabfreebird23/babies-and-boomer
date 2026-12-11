@@ -1371,3 +1371,51 @@ def section_head(title_html: str, caption: str = "", page: bool = False) -> str:
     cls = "sechead page" if page else "sechead"
     return (f'<div class="{cls}"><h2>{title_html}</h2>'
             f'<span class="rule"></span>{cap}</div>')
+
+
+# The Trade Block (In-Season > Trades > Trade Block), injected by that page
+# only. Kreeper's black/royal/gold re-cut for the light purple/gold kit.
+# Every span colour carries !important on doubled classes to beat the
+# markdown-span reset; grid/flex children get min-width:0 so long names
+# ellipsize instead of pushing a phone sideways.
+TRADE_BLOCK_CSS = """<style>
+.tbk{ display:grid; grid-template-columns:minmax(0,1fr); gap:9px; padding:14px; border-radius:12px; background:var(--panel);
+  border:1px solid var(--line); margin-bottom:6px; min-width:0; }
+.tbk .sl{ display:flex; align-items:center; gap:9px; min-width:0; }
+.tbk .sl .tbw{ flex:1; min-width:0; line-height:1.2; }
+.tbk .sl .tbw b{ display:block; font-size:13.5px; font-weight:600; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tbk .sl .tbw em{ display:block; font-style:normal; font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tbk .sl .rec{ flex:none; font-size:12px; color:var(--muted); font-style:normal; }
+.tbk .kd{ flex:none; font:600 10px var(--font-body); font-style:normal; letter-spacing:.1em; text-transform:uppercase; padding:3px 8px; border-radius:999px; }
+.tbk .kd.sell{ background:rgba(255,206,31,.28); color:#6e5200; }
+.tbk .kd.want{ background:rgba(75,45,159,.1); color:var(--purple); }
+.tbk .kd.agreed{ background:rgba(31,138,91,.13); color:var(--teal); }
+.tbk .pt{ display:flex; gap:12px; align-items:center; padding:10px; border-radius:10px; background:var(--panel2); min-width:0; }
+.tbk .pt img{ width:64px; height:48px; object-fit:cover; object-position:top; border-radius:8px; flex:none; background:#fff; }
+.tbk .pt > div{ min-width:0; }
+.tbk .pt b{ display:block; font-family:var(--font-display); font-size:19px; font-weight:600; text-transform:uppercase;
+  line-height:1.15; color:var(--ink); overflow-wrap:anywhere; }
+.tbk .pt small{ display:block; font-size:12px; color:var(--muted); }
+[data-testid="stMarkdownContainer"] .tbk span.kv.kv{ display:inline-block; vertical-align:middle; margin-left:8px; font:700 11.5px var(--font-body);
+  letter-spacing:.02em; text-transform:none; padding:2px 7px; border-radius:999px; background:rgba(31,138,91,.12);
+  color:var(--teal) !important; white-space:nowrap; }
+[data-testid="stMarkdownContainer"] .tbk span.kv.neg{ background:rgba(214,51,108,.1); color:var(--red) !important; }
+.tbk .wl{ font:600 10px var(--font-body); letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }
+.tbk .ws{ display:flex; flex-wrap:wrap; gap:6px; min-width:0; }
+[data-testid="stMarkdownContainer"] .tbk span.w.w{ font-size:12px; font-weight:600; padding:4px 9px; border-radius:6px; background:var(--panel2);
+  color:var(--ink) !important; box-shadow:inset 0 0 0 1px var(--line); overflow-wrap:anywhere; }
+[data-testid="stMarkdownContainer"] .tbk span.w.ok{ background:rgba(31,138,91,.1); color:var(--teal) !important;
+  box-shadow:inset 0 0 0 1px rgba(31,138,91,.45); }
+.tbk .nt{ font-size:13px; font-style:italic; color:var(--muted); margin:0; overflow-wrap:anywhere; }
+.tbk .ml{ font-size:12.5px; padding:7px 10px; border-radius:8px; background:rgba(31,138,91,.08); color:var(--muted); overflow-wrap:anywhere; }
+.tbk .ml b{ color:var(--teal); } .tbk .ml.me{ background:rgba(255,206,31,.2); } .tbk .ml.me b{ color:var(--purple); }
+.tbk .ft{ font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+.st-key-tbpost [data-testid="stExpander"] summary p{ font-weight:600; }
+/* the theme paints every button gold; on the block only the yes-actions
+   (Send offer, Accept, Post) are, so Decline / Take it down / Withdraw read
+   as the quieter choice */
+:is(.st-key-tbgrid, [data-testid="stPopoverBody"]) .stButton>button[kind="secondary"]{ background:var(--panel);
+  color:var(--purple-d); box-shadow:inset 0 0 0 1px var(--line); }
+:is(.st-key-tbgrid, [data-testid="stPopoverBody"]) .stButton>button[kind="secondary"]:hover{ background:var(--panel2);
+  color:var(--purple); box-shadow:inset 0 0 0 1px var(--purple-l); }
+</style>"""

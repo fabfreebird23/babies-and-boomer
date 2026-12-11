@@ -57,6 +57,7 @@ _fresh_kreeper()
 from kreeper import (config, nextyear, draftboard, engine, gameday, history, live_draft, phase, season,
                      playoffs, playoffs_view, stakes,
                      sleeper, storage, theme)
+from kreeper import tradeblock
 from kreeper.adp import consensus as adp_consensus
 from kreeper.names import normalize_name
 
@@ -3945,6 +3946,342 @@ def pick_market_values():
     return by_pick, by_round
 
 
+# ---------------------------------------------------------------- trade block
+# In-Season > Trades > Trade Block, ported from the Kreeper hub. A manager
+# lists a player with what he'd take back (or posts a want), others offer,
+# the lister accepts/declines; Sleeper is still where the trade happens and a
+# listing closes itself once its player moves. Logic in kreeper/tradeblock.py,
+# storage in storage.load_block/mutate_block. No FAAB in this league (waiver
+# priority), so asks and offers are picks and players only. Same trust model
+# as every "me" page: no logins, the team picker decides who you are.
+def get_trade_block():
+    """The block, or None when it can't be read (the page says so instead of
+    showing an empty board). getattr: a stale storage module mid-deploy."""
+    load = getattr(storage, "load_block", None)
+    if load is None:
+        return None
+    try:
+        return load()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _tb_write(fn, ok_msg: str, clear: tuple = ()) -> None:
+    """Save a change; on failure say nothing changed (never a silent loss).
+    `clear`: widget-key prefixes to reset after a successful save (a sent
+    offer or posted listing shouldn't sit in its form, ready to resend)."""
+    save = getattr(storage, "mutate_block", None)
+    try:
+        if save is None:
+            raise RuntimeError("the app is mid-update")
+        save(fn)
+    except Exception as e:  # noqa: BLE001
+        st.error(f"Couldn't save that, so nothing changed ({type(e).__name__}). Try again in a minute.")
+        return
+    for k in [k for k in st.session_state if isinstance(k, str) and k.startswith(clear)] if clear else []:
+        del st.session_state[k]
+    st.toast(ok_msg)
+    st.rerun()
+
+
+def _tb_league_state():
+    """(closed, deadline_week): trading is closed from the Sleeper trade
+    deadline through the playoffs; the block reopens once the season's over.
+    BB_TRADE_BLOCK_OPEN=1 forces it open, for local testing only."""
+    import os
+    if os.environ.get("BB_TRADE_BLOCK_OPEN") == "1":
+        return False, 0
+    lg = sleeper.get_league(LEAGUE["sleeper_league_id"]) or {}
+    s = lg.get("settings") or {}
+    dl, leg = int(s.get("trade_deadline") or 0), int(s.get("leg") or 0)
+    return bool(lg.get("status") in ("in_season", "post_season") and dl and leg > dl), dl
+
+
+def _tb_rosters() -> dict:
+    try:
+        return {str(r.get("owner_id")): [str(p) for p in (r.get("players") or [])]
+                for r in sleeper.get_rosters(LEAGUE["sleeper_league_id"]) if r.get("owner_id")}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _tb_pick_years() -> list:
+    first = SEASON + 1 if current_draft_done() else SEASON
+    return [first, first + 1, first + 2]
+
+
+def _tb_my_picks(oid: str) -> list:
+    out = []
+    for yr in _tb_pick_years():
+        owned = get_owned_for(yr).get(oid) or {}
+        for rnd in range(1, DRAFT_ROUNDS + 1):
+            n = int(owned.get(rnd, 0) or 0)
+            for i in range(n):
+                out.append({"year": yr, "round": rnd,
+                            "label": f"{yr} R{rnd}" + (f" (#{i + 1})" if n > 1 else "")})
+    return out
+
+
+def _tb_assets(oid: str, rosters: dict) -> dict:
+    """What `oid` could hand over right now: picks, and players by position
+    (bench first, starters after)."""
+    r = next((x for x in sleeper.get_rosters(LEAGUE["sleeper_league_id"])
+              if str(x.get("owner_id")) == oid), {}) or {}
+    starters = {str(p) for p in (r.get("starters") or [])}
+    spare = {}
+    for pid in sorted(rosters.get(oid, []), key=lambda p: (p in starters,)):
+        pm = H.player_meta(pid)
+        if pm.position in tradeblock.POSITIONS:
+            spare.setdefault(pm.position, []).append(pm.name)
+    return {"picks": _tb_my_picks(oid), "spare": spare}
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def _tb_keeper_rounds() -> dict:
+    """{pid: (round or None, why-not)}: the round each rostered player can be
+    kept in next year by whoever trades for him — B&B's own engine via
+    _keeper_outlook_rows(market=True) (original-round anchor, ADP discount,
+    a rookie keeper converts at his rookie round)."""
+    out = {}
+    for o in MANAGERS:
+        try:
+            rows = _keeper_outlook_rows(o, market=True)
+        except Exception:  # noqa: BLE001
+            continue
+        for r in rows:
+            out[str(r["_pid"])] = (r.get("cost"), re.sub(r"<[^>]+>|&\w+;", " ", r.get("blocked") or r.get("how") or ""))
+    return out
+
+
+def _tb_value_chip(pid: str) -> str:
+    """The round he can be kept in next year, for whoever gets him."""
+    cost, why = _tb_keeper_rounds().get(str(pid), (None, ""))
+    why = " ".join(why.split()).replace('"', "'")
+    if cost:
+        return (f' <span class="kv" title="Keepable in {SEASON + 1} at this round by whoever has him'
+                f'{": " + why if why else ""}">{SEASON + 1} R{cost}</span>')
+    return f' <span class="kv neg" title="No {SEASON + 1} keeper price{": " + why if why else ""}">Rental</span>'
+
+
+def _tb_offer_text(o: dict, rounds: bool = False) -> str:
+    def nm(p):
+        c = _tb_keeper_rounds().get(str(p), (None, ""))[0] if rounds else None
+        return H.player_meta(p).name + (f" ({SEASON + 1} R{c})" if c else "")
+    bits = [nm(p) for p in o["players"]] + [p["label"] for p in o["picks"]]
+    return ", ".join(bits) or "nothing"
+
+
+def _tb_card(x: dict, me, assets) -> str:
+    kind = "agreed" if x["status"] == "agreed" else x["kind"]
+    kl = {"sell": "Selling", "want": "Buying", "agreed": "Agreed"}[kind]
+    tn = _team_name(x["owner"])
+    rec = _rec_of(x["owner"])
+    head = (f'<div class="sl">{_mgr_face(x["owner"])}<div class="tbw"><b>{_team_of(x["owner"])}</b>'
+            + (f'<em>{tn}</em>' if tn else "") + '</div>'
+            + (f'<i class="rec">{rec}</i>' if rec else "") + f'<em class="kd {kind}">{kl}</em></div>')
+    theirs = bool(me) and me != x["owner"]
+    if x["kind"] == "sell":
+        pm = H.player_meta(x["player_id"])
+        top = (f'<div class="pt">{_ph_img(x["player_id"], "")}<div><b>{pm.name}{_tb_value_chip(x["player_id"])}</b>'
+               f'<small>{pm.position} &middot; {pm.team or "FA"}</small></div></div>')
+        checks = tradeblock.check_asks(x, assets) if (assets and theirs) else \
+            [{"text": tradeblock.ask_text(a), "ok": False, "have": ""} for a in x["asks"]]
+        ws = "".join(f'<span class="w{" ok" if c["ok"] else ""}">{"&#10003; " if c["ok"] else ""}{c["text"]}</span>'
+                     for c in checks)
+        body = f'<div class="wl">Would take</div><div class="ws">{ws}</div>'
+        hits = [c for c in checks if c["ok"]]
+        ml = (f'<div class="ml">You have it: <b>{"</b> &middot; <b>".join(c["have"] or c["text"] for c in hits)}</b></div>'
+              if hits else "")
+    else:
+        top = (f'<div class="pt"><div><small>Looking for</small><b>A{"n" if x["want_pos"] == "RB" else ""} '
+               f'{x["want_pos"]}</b></div></div>')
+        ws = ("".join(f'<span class="w">{o}</span>' for o in x["offering"])
+              or '<span class="w">Make an offer</span>')
+        body = f'<div class="wl">Offering</div><div class="ws">{ws}</div>'
+        have = (assets or {}).get("spare", {}).get(x["want_pos"]) if theirs else None
+        ml = f'<div class="ml">You have {x["want_pos"]}s: <b>{", ".join(have[:2])}</b></div>' if have else ""
+    if me == x["owner"]:
+        n = sum(1 for o in x["offers"] if o["status"] == "pending")
+        acc = next((o for o in x["offers"] if o["status"] == "accepted"), None)
+        ml = (f'<div class="ml me">Agreed with <b>{_team_of(acc["from"])}</b> &middot; send it in Sleeper</div>' if acc
+              else f'<div class="ml me">Your listing &middot; <b>{n} offer{"s" if n != 1 else ""} waiting</b></div>')
+    if theirs and x["status"] == "agreed":
+        ml = ""  # the deal's done; "you have what they want" is noise now
+    mine = tradeblock.my_offer(x, me)
+    if mine:
+        st_ = "accepted, send it in Sleeper" if mine["status"] == "accepted" else mine["status"]
+        ml += f'<div class="ft">Your offer: {_tb_offer_text(mine)} &middot; {st_}</div>'
+    elif theirs:
+        last = next((o for o in reversed(x["offers"]) if o["from"] == me), None)
+        if last and last["status"] == "declined":
+            ml += f'<div class="ft">Your offer ({_tb_offer_text(last)}) was declined. You can send another.</div>'
+    from html import escape
+    note = f'<p class="nt">&ldquo;{escape(x["note"])}&rdquo;</p>' if x.get("note") else ""
+    live = len(tradeblock.live_offers(x))
+    until = ("until Sunday kickoff" if x["until"] == "sunday" else
+             "until the trade deadline" if x["until"] == "deadline" else "until taken down")
+    foot = f'<div class="ft">{live} offer{"s" if live != 1 else ""} &middot; up {until}</div>'
+    return f'<div class="tbk">{head}{top}{body}{note}{ml}{foot}</div>'
+
+
+def _tb_player_opts(me: str, rosters: dict) -> dict:
+    out = {}
+    for p in rosters.get(me, []):
+        pm = H.player_meta(p)
+        if pm.position in tradeblock.POSITIONS:
+            out[f'{pm.name} ({pm.position} · {pm.team or "FA"})'] = p
+    return out
+
+
+def _tb_offer_form(x: dict, me: str, rosters: dict, assets: dict) -> None:
+    k = x["id"]
+    my_players = _tb_player_opts(me, rosters)
+    picks = {p["label"]: p for p in assets["picks"]}
+    pl = st.multiselect("Players", list(my_players), key=f"tbo_pl_{k}")
+    pk = st.multiselect("Picks", list(picks), key=f"tbo_pk_{k}")
+    nt = st.text_input("Note (optional)", key=f"tbo_nt_{k}", max_chars=200)
+    offer = tradeblock.new_offer(me, [my_players[p] for p in pl], [picks[p] for p in pk], nt)
+    if pl or pk:
+        if tradeblock.offer_covers(x, offer, lambda p: H.player_meta(p).position):
+            st.success("Covers what they asked for.")
+        else:
+            st.caption("Doesn't match any of their asks. You can still send it.")
+    if st.button("Send offer", key=f"tbo_go_{k}", type="primary", disabled=not (pl or pk)):
+        _tb_write(lambda d: tradeblock.add_offer(d, k, offer), "Offer sent", clear=(f"tbo_pl_{k}", f"tbo_pk_{k}", f"tbo_nt_{k}"))
+
+
+def _tb_inbox(x: dict, me: str) -> None:
+    from html import escape
+    k = x["id"]
+    pend = tradeblock.live_offers(x)
+    if not pend:
+        st.caption("No offers yet.")
+    for o in pend:
+        st.markdown(f'**{_team_of(o["from"])}** offers {_tb_offer_text(o, rounds=True)}'
+                    + (f' &middot; _{escape(o["note"])}_' if o.get("note") else ""), unsafe_allow_html=True)
+        if o["status"] == "accepted":
+            st.success("Agreed. Send it in Sleeper; this listing closes by itself once the trade goes through.")
+            continue
+        c1, c2 = st.columns(2)
+        if c1.button("Accept", key=f"tba_{o['id']}", type="primary", use_container_width=True):
+            _tb_write(lambda d: tradeblock.respond(d, k, o["id"], "accept", me), "Accepted. Now send it in Sleeper")
+        if c2.button("Decline", key=f"tbd_{o['id']}", use_container_width=True):
+            _tb_write(lambda d: tradeblock.respond(d, k, o["id"], "decline", me), "Declined")
+    if st.button("Take it down", key=f"tbw_{k}"):
+        _tb_write(lambda d: tradeblock.withdraw(d, k, me), "Taken down")
+
+
+def _tb_post_form(me: str, rosters: dict, assets: dict) -> None:
+    kind = st.radio("I'm", ["Selling a player", "Looking for a player"], horizontal=True, key="tbp_kind")
+    asks, offering, pid, want = [], [], None, None
+    if kind == "Selling a player":
+        mine = _tb_player_opts(me, rosters)
+        if not mine:
+            st.caption("No players on your roster.")
+            return
+        pid = mine[st.selectbox("Player", list(mine), key="tbp_pl")]
+        want_kinds = st.multiselect("I'd take", ["A pick", "A QB", "An RB", "A WR", "A TE", "Make me an offer"],
+                                    default=["A pick"], key="tbp_asks")
+        if "A pick" in want_kinds:
+            c1, c2 = st.columns(2)
+            yr = c1.selectbox("Pick year", _tb_pick_years(), key="tbp_yr")
+            rd = c2.selectbox("Round or better", list(range(1, DRAFT_ROUNDS + 1)), index=4, key="tbp_rd")
+            asks.append({"t": "pick", "year": int(yr), "round": int(rd)})
+        for w in want_kinds:
+            if w.split()[-1] in tradeblock.POSITIONS:
+                asks.append({"t": "pos", "pos": w.split()[-1]})
+        if "Make me an offer" in want_kinds or not asks:
+            asks.append({"t": "offer"})
+    else:
+        want = st.selectbox("Position", list(tradeblock.POSITIONS), index=1, key="tbp_pos")
+        names = [H.player_meta(p).name for p in rosters.get(me, [])
+                 if H.player_meta(p).position in tradeblock.POSITIONS]
+        offering = st.multiselect("Offering", names + [p["label"] for p in assets["picks"]], key="tbp_off")
+    until = st.radio("Up until", ["Sunday kickoff", "The trade deadline", "I take it down"], index=1,
+                     horizontal=True, key="tbp_until")
+    note = st.text_input("Note (optional)", max_chars=200, key="tbp_note")
+    if st.button("Post to the block", type="primary", key="tbp_go"):
+        x = tradeblock.new_listing(me, "sell" if pid else "want", player_id=pid, want_pos=want, asks=asks,
+                                   offering=offering, note=note,
+                                   until={"Sunday kickoff": "sunday", "The trade deadline": "deadline"}.get(until, "manual"))
+        _tb_write(lambda d: tradeblock.add_listing(d, x), "Posted to the block", clear=("tbp_",))
+
+
+def render_trade_block() -> None:
+    st.markdown(getattr(theme, "TRADE_BLOCK_CSS", "")
+                + theme.section_head('Trade <span class="g">Block</span>', page=True), unsafe_allow_html=True)
+    st.caption(f"Put a player up for trade and say what you'd take, or post what you're looking for. "
+               f"Green checks mark the asks you could cover right now; the pill by each name is the "
+               f"round he can be kept in for {SEASON + 1}. Deals still happen in Sleeper, and a listing "
+               "closes by itself once its player moves.")
+    me = _me()
+    closed, dl = _tb_league_state()
+    rosters = _tb_rosters()
+    blob = get_trade_block()
+    if blob is None:
+        st.warning("Couldn't reach the Trade Block just now. Reload in a minute.")
+        return
+    if tradeblock.refresh(blob, rosters, closed_for_season=closed):
+        save = getattr(storage, "mutate_block", None)
+        try:
+            if save:
+                blob = save(lambda d: (tradeblock.refresh(d, rosters, closed_for_season=closed), d)[1])
+        except Exception:  # noqa: BLE001
+            pass  # the closes are re-derived on the next view; show them now either way
+    if closed:
+        st.info(f"Trading is closed: the Sleeper trade deadline was week {dl}. "
+                "The block reopens once the season's over.")
+        return
+    assets = _tb_assets(me, rosters) if me else None
+    live = tradeblock.active(blob)
+
+    def is_match(x):
+        if not me or x["owner"] == me:
+            return False
+        if x["kind"] == "sell":
+            return any(c["ok"] for c in tradeblock.check_asks(x, assets))
+        return bool(assets["spare"].get(x["want_pos"]))
+
+    n_match = sum(1 for x in live if is_match(x))
+    opts = [f"Everything · {len(live)}", f"You have what they want · {n_match}",
+            f"Buying · {sum(x['kind'] == 'want' for x in live)}", f"Yours · {sum(x['owner'] == me for x in live)}"]
+    f = st.radio("Show", opts if me else opts[:1] + opts[2:3], horizontal=True,
+                 label_visibility="collapsed", key="tb_filter")
+    view = [x for x in live if f == opts[0] or (f == opts[1] and is_match(x))
+            or (f == opts[2] and x["kind"] == "want") or (f == opts[3] and x["owner"] == me)]
+    if not live:
+        st.info("Nothing on the block yet. Be the first to post below.")
+    elif not view:
+        st.caption("Nothing here.")
+    grid = st.container(key="tbgrid")
+    for row in range(0, len(view), 3):  # row by row, so a phone reads them in order
+        cols = grid.columns(3)
+        for col, x in zip(cols, view[row:row + 3]):
+            with col:
+                st.markdown(_tb_card(x, me, assets), unsafe_allow_html=True)
+                if not me:
+                    continue
+                if x["owner"] == me:
+                    with st.popover(f'Offers ({len(tradeblock.live_offers(x))})', use_container_width=True):
+                        _tb_inbox(x, me)
+                elif x["status"] == "open":
+                    with st.popover("Make an offer" if x["kind"] == "sell" else "Offer a player",
+                                    use_container_width=True):
+                        _tb_offer_form(x, me, rosters, assets)
+                mine = tradeblock.my_offer(x, me)
+                if mine and st.button("Withdraw my offer", key=f"tbx_{mine['id']}", use_container_width=True):
+                    _tb_write(lambda d, k=x["id"], oid=mine["id"]: tradeblock.respond(d, k, oid, "withdraw", me),
+                              "Offer withdrawn")
+
+    st.markdown(theme.section_head('Post', 'a player for sale, or what you need'), unsafe_allow_html=True)
+    if not me:
+        st.caption("Pick your team (masthead, top right) to post or make offers.")
+        return
+    with st.container(key="tbpost"):
+        with st.expander("Put a player on the block", expanded=not live):
+            _tb_post_form(me, rosters, assets)
+
+
 def render_trade_analyzer() -> None:
     st.markdown('<h2 class="two-tone">Trade <span class="g">Analyzer</span></h2>', unsafe_allow_html=True)
     st.caption("Build a deal and grade it. Each player is valued by their talent "
@@ -5661,7 +5998,7 @@ PRESEASON_LEAVES = {
 INSEASON_GROUPS = [("week", "This Week"), ("trades", "Trades"), ("league", "League"), ("history", "History")]
 INSEASON_LEAVES = {
     "week": [("live", "Live"), ("matchup", "Matchup"), ("keepers", f"{SEASON + 1} Keepers")],
-    "trades": [("recent", "Trades"), ("analyzer", "Trade Analyzer")],
+    "trades": [("recent", "Trades"), ("block", "Trade Block"), ("analyzer", "Trade Analyzer")],
     "league": [("standings", "Standings"), ("playoffs", "Playoffs"), ("lottery", "Draft-Order Lottery")],
     "history": [("record", "Record Book")],
 }
@@ -5897,6 +6234,7 @@ elif page == "inseason":
      ("week", "keepers"): render_keeper_outlook,
      ("trades", "recent"): lambda: _stack(render_recent_trades, render_trade_targets),
      ("trades", "analyzer"): render_trade_analyzer,
+     ("trades", "block"): render_trade_block,
      ("league", "standings"): lambda: _stack(render_standings, render_power, render_odds),
      ("league", "playoffs"): render_playoffs,
      ("league", "lottery"): render_lottery,
