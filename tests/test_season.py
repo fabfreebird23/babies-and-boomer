@@ -335,3 +335,15 @@ def test_unfinished_week_stays_out_of_standings():
         for c in ctxs:
             c.stop()
     assert all(r["weeks_played"] == 2 for r in table)
+
+
+def test_invalidate_league_cache_drops_trade_files(tmp_path, monkeypatch):
+    from kreeper import config, sleeper
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    keep = ["cache_league_L.json", "cache_rosters_OTHER.json", "cache_transactions_OTHER_3.json"]
+    drop = ["cache_rosters_L.json", "cache_traded_L.json", "cache_transactions_L_3.json",
+            "cache_transactions_L_14.json"]
+    for n in keep + drop:
+        (tmp_path / n).write_text("{}")
+    sleeper.invalidate_league_cache("L")
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(keep)

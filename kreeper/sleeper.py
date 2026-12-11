@@ -77,6 +77,17 @@ def get_traded_picks(league_id: str) -> List[Dict[str, Any]]:
     return _disk(f"traded_{league_id}", 1800, lambda: _get(f"league/{league_id}/traded_picks") or [])
 
 
+def invalidate_league_cache(league_id: str) -> None:
+    """Drop the on-disk cache for what a trade changes — rosters, traded picks
+    and the league's transactions (Recent Trades) — so the next read hits
+    Sleeper fresh instead of waiting out the TTL. Callers should also clear
+    st.cache_data (the layer on top)."""
+    for key in (f"rosters_{league_id}", f"traded_{league_id}"):
+        (config.DATA_DIR / f"cache_{key}.json").unlink(missing_ok=True)
+    for p in config.DATA_DIR.glob(f"cache_transactions_{league_id}_*.json"):
+        p.unlink(missing_ok=True)
+
+
 def get_winners_bracket(league_id: str) -> List[Dict[str, Any]]:
     return _disk(f"bracket_{league_id}", 86400, lambda: _get(f"league/{league_id}/winners_bracket") or [])
 

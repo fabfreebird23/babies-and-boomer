@@ -1874,6 +1874,26 @@ def render_home() -> None:
         _render_home_offseason()
     else:
         _render_home_keepers_open()
+    render_refresh_control()
+
+
+def render_refresh_control() -> None:
+    """Refresh-after-a-trade, parked at the foot of Home: drop the cached
+    rosters, traded picks and transactions so a deal shows up now instead of
+    in ~30 minutes."""
+    st.divider()
+    st.caption(f"**{LEAGUE.get('name', 'Babies and Boomer')}** · season **{SEASON}** · {NT} teams · "
+               f"{DRAFT_ROUNDS} rds · {str(LEAGUE.get('scoring', 'ppr')).upper()}")
+    if st.button("Refresh rosters & picks", key="refresh_rosters",
+                 help="Just made a trade? Pull the latest rosters, traded picks and trades "
+                      "from Sleeper instead of waiting ~30 min for the cache."):
+        # getattr: belt and braces on top of _fresh_kreeper, so a stale
+        # sleeper module can never take Home down over a missing helper
+        inval = getattr(sleeper, "invalidate_league_cache", None)
+        if inval:
+            inval(LEAGUE["sleeper_league_id"])
+        st.cache_data.clear()
+        st.rerun()
 
 
 def _render_home_keepers_open() -> None:
