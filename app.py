@@ -4433,15 +4433,33 @@ def render_superlatives() -> None:
     if odds:
         card("Title Favorite", odds[0]["Team"], f'{odds[0]["Odds"]} · {odds[0]["Win %"]}%')
 
-    cap = []
-    for o in MANAGERS:
-        nk = len(team_keeper_rows(o))
-        p26 = sum(get_owned_for(SEASON).get(o, {}).values())
-        cap.append((config.manager_name(o), max(0, p26 - nk), p26))
-    allin = min(cap, key=lambda x: x[1])
-    deep = max(cap, key=lambda x: x[2])
-    card("Most All-In", allin[0], f'only {allin[1]} picks left to draft')
-    card("Deepest War Chest", deep[0], f'{deep[2]} draft picks in {SEASON}')
+    if not season.current_week():
+        # draft-capital superlatives only mean something before the draft
+        cap = []
+        for o in MANAGERS:
+            nk = len(team_keeper_rows(o))
+            p26 = sum(get_owned_for(SEASON).get(o, {}).values())
+            cap.append((config.manager_name(o), max(0, p26 - nk), p26))
+        allin = min(cap, key=lambda x: x[1])
+        deep = max(cap, key=lambda x: x[2])
+        card("Most All-In", allin[0], f'only {allin[1]} picks left to draft')
+        card("Deepest War Chest", deep[0], f'{deep[2]} draft picks in {SEASON}')
+    else:
+        # in-season: what the games have actually said
+        luck = get_luck()
+        if luck:
+            unl = min(luck, key=lambda r: r["luck"])
+            card("Unluckiest", config.manager_name(unl["owner"]),
+                 f'{unl["wins"]} wins on {unl["expected_wins"]:.1f} expected')
+        best_wk = None
+        for wk, games in (get_season_results() or {}).items():
+            for g in games:
+                for side in (g["home"], g["away"]):
+                    o, pts = side.get("owner"), side.get("points")
+                    if o and pts and (best_wk is None or pts > best_wk[2]):
+                        best_wk = (o, wk, pts)
+        if best_wk:
+            card("Biggest Week", config.manager_name(best_wk[0]), f'{best_wk[2]:.1f} in week {best_wk[1]}')
 
     seasons, agg = build_record_book()
     # every manager tied at the top, not just the first one max() lands on
