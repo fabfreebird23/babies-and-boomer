@@ -2592,7 +2592,7 @@ def render_record_book() -> None:
             f'<td class="num">{wp:.3f}</td>'
             f'<td class="num">{int(a["pf"])}</td>'
             f'<td class="num">{a["titles"]}</td>'
-            f'<td class="num">{a["runner"]}</td></tr>'
+            f'<td class="num">{a["titles"] + a["runner"]}</td></tr>'  # Finals = appearances
         )
     head = ('<tr><th>#</th><th>Manager</th><th>All-Time</th><th>Win%</th>'
             '<th>Points</th><th>Titles</th><th>Finals</th></tr>')
@@ -3316,9 +3316,17 @@ def render_superlatives() -> None:
     card("Deepest War Chest", deep[0], f'{deep[2]} draft picks in {SEASON}')
 
     seasons, agg = build_record_book()
-    champ = max(agg.items(), key=lambda kv: (kv[1]["titles"], kv[1]["w"]))
-    if champ[1]["titles"]:
-        card("Most Titles", config.manager_name(champ[0]), f'{champ[1]["titles"]} championship(s)')
+    # every manager tied at the top, not just the first one max() lands on
+    top_t = max((a["titles"] for a in agg.values()), default=0)
+    if top_t:
+        tied = [o for o, a in agg.items() if a["titles"] == top_t]
+        if len(tied) == 1:
+            who = config.manager_name(tied[0])
+        else:
+            firsts = [config.manager_name(o).split()[0] for o in tied]
+            who = ", ".join(firsts[:-1]) + " & " + firsts[-1]
+        card("Most Titles", who,
+             f'{top_t} title{"s" if top_t != 1 else ""}' + (" each" if len(tied) > 1 else ""))
     runner = max(agg.items(), key=lambda kv: (kv[1]["runner"], -kv[1]["titles"]))
     if runner[1]["runner"] and not runner[1]["titles"]:
         card("Always a Bridesmaid", config.manager_name(runner[0]),
