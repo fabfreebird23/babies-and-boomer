@@ -27,6 +27,7 @@ def set_espn_ids(mapping: dict) -> None:
 # Eastbay palette
 PURPLE = "#4b2d9f"
 PURPLE_L = "#7a5bd8"
+PURPLE_D = "#2a1a5e"
 GOLD = "#ffce1f"
 GOLD_D = "#e0a400"
 INK = "#0d0a14"
@@ -37,7 +38,7 @@ AMBER = "#b07400"  # warning
 
 CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Oswald:wght@500;600;700&family=Pacifico&family=Anton&family=Playfair+Display:ital,wght@0,700;1,700&family=Roboto+Mono:wght@500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Oswald:wght@500;600;700&family=Yellowtail&family=Anton&family=Playfair+Display:ital,wght@0,700;1,700&family=Roboto+Mono:wght@500&display=swap');
 
 :root{
   --bg:#f4f0e6; --panel:#ffffff; --panel2:#f3eef9;
@@ -45,7 +46,7 @@ CSS = """
   --gold:#ffce1f; --gold-d:#c99700; --cyan:#2390c0; --red:#d6336c;
   --ink:#241a40; --muted:#6f6593; --line:#e3dcf2;
   /* type: Oswald display, Inter for text and every number (tabular figures);
-     Pacifico is the wordmark only */
+     Yellowtail is the wordmark only (an inline SVG, see theme.wordmark_html) */
   --font-display:'Oswald', system-ui, sans-serif; --font-body:'Inter', system-ui, sans-serif;
   --mono:'Inter', system-ui, sans-serif; --display-ls:.4px; --display-wt:600;
   /* flattened kit: purple surfaces, gold highlights, no gradients or glow */
@@ -72,14 +73,6 @@ h2{ background:var(--purple); border-bottom:3px solid var(--gold);
   padding:9px 14px; display:flex; align-items:center; box-shadow:5px 5px 0 rgba(123,91,216,.18); }
 h2, h2 *{ color:#fff !important; }
 h3, h3 *{ color:var(--purple-d) !important; }
-
-/* brush-script wordmark — purple fill, gold outline, drop shadow */
-.neon-logo{ font-family:'Pacifico', cursive; color:var(--purple-l); line-height:1;
-  -webkit-text-stroke:3px var(--gold);
-  text-shadow:4px 4px 0 var(--purple-d);
-  transform:rotate(-3deg); display:inline-block; white-space:nowrap; }
-.neon-tag{ font-family:var(--font-body); letter-spacing:6px; font-weight:700; font-size:11px;
-  color:var(--purple); text-transform:uppercase; margin-top:8px; }
 
 .stButton>button{ font-family:var(--font-display); font-weight:600; letter-spacing:2px; text-transform:uppercase;
   background:var(--gold); color:var(--purple-d); border:none; border-radius:0; }
@@ -193,15 +186,6 @@ table.dboard td.dbcell{ padding:3px 4px; }
   border-radius:9px; font-size:12.5px; }
 .ld-recent-row .pk{ font-family:var(--font-display); font-weight:600; color:var(--gold-d); width:34px; flex:none; }
 .ld-recent-row .nm{ font-weight:700; flex:1; }
-
-/* top bar — centered script-logo masthead band, on every page, with the
-   phase status line underneath; a gold rule closes the whole band off. */
-.kbar{ display:flex; flex-direction:column; align-items:center;
-  gap:2px; text-align:center; padding:16px 20px 13px; margin-bottom:8px;
-  border-bottom:3px solid var(--gold); }
-.khome{ text-decoration:none !important; line-height:1; }
-.khome .neon-logo{ font-size:30px; -webkit-text-stroke-width:2px; }
-.khome .neon-tag{ margin-top:4px; }
 
 /* thin phase status line, persistent on every page, inside the top bar
    band above the gold rule (replaces the old corner liquid-ring chip). */
@@ -412,8 +396,6 @@ details.dc-row summary:hover{ background:rgba(255,206,31,.08); }
   [data-testid="stStatusWidget"], [data-testid="stAppDeployButton"],
   #MainMenu, footer{ display:none !important; }
 
-  .neon-logo{ font-size:40px !important; -webkit-text-stroke-width:2px; }
-  .neon-tag{ font-size:8px; letter-spacing:4px; }
   [data-testid="stAppViewContainer"] .block-container{ padding-bottom:84px !important; }
   .bottom-bar-wrap{ bottom:max(10px, env(safe-area-inset-bottom)); }
   .bottom-bar{ gap:0; padding:4px; }
@@ -475,12 +457,6 @@ details.dc-row summary:hover{ background:rgba(255,206,31,.08); }
   flex-wrap:wrap; background:var(--grad); border-bottom:4px solid var(--trim);
   margin:0 calc(-1 * var(--block-pad)) 26px;
   padding:14px var(--block-pad); }
-.mh-home{ text-decoration:none !important; line-height:1; }
-.mh-home .neon-logo{ font-size:26px; margin:0; }
-/* on the gradient the wordmark is solid white — the logo's own gradient fill
-   would be invisible against it */
-.masthead .neon-logo .kl-unused{ background:none !important; -webkit-text-fill-color:#fff !important;
-  color:#fff !important; text-shadow:0 2px 12px rgba(0,0,0,.28); }
 /* season line — the in-season stand-in for the phase chip */
 .mh-meta{ font-family:var(--font-body); font-size:11px; letter-spacing:2.4px;
   text-transform:uppercase; color:rgba(255,255,255,.88); white-space:nowrap; }
@@ -819,20 +795,22 @@ tr.playoff-cut td{ border-bottom:2px solid var(--accent) !important; }
 [data-testid="stMarkdownContainer"] .mh-right span.mechip.mechip,
 [data-testid="stMarkdownContainer"] .mh-right .mh-meta.mh-meta{ color:#fff !important; }
 .lockline b{ color:var(--purple) !important; }
-/* the wordmark on the purple band: gold script on a solid offset purple-dark
-   drop. No -webkit-text-stroke: Pacifico's glyphs are built from overlapping
-   contours, and a stroke traces every one of them, so it drew dark seams
-   through the letters (the "stitched", muddy look) and ate into the thin gold
-   fill. A stacked, unblurred text-shadow follows the glyph silhouette only. */
-.masthead .neon-logo{ color:var(--gold) !important; -webkit-text-stroke:0 !important;
-  -webkit-text-fill-color:var(--gold) !important;
-  text-shadow:1px 1px 0 var(--purple-d), 2px 2px 0 var(--purple-d), 2.5px 2.5px 0 var(--purple-d) !important;
-  font-size:30px !important; letter-spacing:.3px !important; text-transform:none !important; }
-/* the wordmark is the link home: Pacifico's tall ascenders overflow a
-   line-height:1 box, so the default focus ring sliced through the letters.
-   Size the link to the glyphs and give it a gold keyboard-only ring. */
-.mh-home{ display:inline-block; padding:2px 4px; margin:-2px -4px; border-radius:6px; outline:none; }
-.mh-home:focus-visible{ outline:2px solid var(--gold); outline-offset:3px; }
+/* the wordmark (theme.wordmark_html) is the link home: two inline SVG cuts,
+   one shown per width — the full lockup with the tagline, and the smaller
+   phone cut below 900px, where the tagline would crowd the season line and
+   a picked team's chip. The link box is the SVG itself (sized to the drawing,
+   swash and drop included), pulled in with negative margins so it takes the
+   same 30px (26px on phones) the old script did and the band height never
+   changes. Gold keyboard-only focus ring. */
+.mh-home{ display:block; flex:0 0 auto; line-height:0; margin:-12px 0; border-radius:6px;
+  outline:none; text-decoration:none !important; }
+.mh-home:focus-visible{ outline:2px solid var(--gold); outline-offset:0; }
+.mh-home .wm{ display:block; overflow:visible; }
+.mh-home .wm-phone{ display:none; }
+@media (max-width: 899px){
+  .mh-home{ margin:-7px 0; }
+  .mh-home .wm-full{ display:none; } .mh-home .wm-phone{ display:block; }
+}
 .masthead .status-line{ margin:0; color:#fff; }
 .masthead .status-line .muted{ color:rgba(255,255,255,.75); }
 .masthead .status-line .dot{ background:var(--gold); }
@@ -850,9 +828,7 @@ tr.playoff-cut td{ border-bottom:2px solid var(--accent) !important; }
   [data-testid="stAppViewContainer"] .block-container{ --block-pad:12px;
     padding-left:var(--block-pad) !important; padding-right:var(--block-pad) !important; padding-top:2.5rem !important; }
   .masthead{ padding-top:10px; padding-bottom:10px; margin-bottom:16px; flex-wrap:nowrap; gap:10px; }
-  .mh-home{ min-width:0; display:inline-flex; flex:0 0 auto; }
-  .masthead .neon-logo{ font-size:22px !important;
-    text-shadow:1px 1px 0 var(--purple-d), 2px 2px 0 var(--purple-d) !important; }
+  .mh-home{ margin:-9px 0; }
   .mh-meta{ font-size:9px; letter-spacing:1.2px; flex:0 0 auto; }
   .masthead .status-line{ font-size:10px; }
 }
@@ -1304,9 +1280,38 @@ def img_tag(pid: str, cls: str = "hs") -> str:
     return f'<img class="{cls}" src="{src}" loading="lazy">'
 
 
-def logo_html(size: int = 52, tag: str | None = "The Keeper Sportsource", text: str = "B&B") -> str:
-    t = f'<div class="neon-tag">{tag}</div>' if tag else ""
-    return (f'<div class="neon-logo" style="font-size:{size}px;">{text}</div>{t}')
+# The masthead wordmark ("athletic script", design/logo_options.html option A):
+# Yellowtail with a stacked purple-dark drop, a jersey swash under "Boomer" and
+# the tagline set beside it. Inline SVG so the theme's markdown font resets
+# can't reach it, and every line carries textLength so the mark is the same
+# size in every browser and a failed font load can't blow it up or clip it.
+_WM_FONT = "Yellowtail, 'Brush Script MT', 'Segoe Script', cursive"
+_WM_TAG_FONT = "Oswald, 'Arial Narrow', sans-serif"
+
+
+def _wm_svg(cls: str, w: int, h: int, size: int, y: float, tl: int, swash: str, tag: bool) -> str:
+    def word(dx: float, fill: str) -> str:
+        return (f'<text x="{2 + dx:g}" y="{y + dx:g}" font-size="{size}" textLength="{tl}" '
+                f'lengthAdjust="spacingAndGlyphs" fill="{fill}" style="font-family:{_WM_FONT}">'
+                f'Babies &amp; Boomer</text>')
+    body = "".join(word(dx, PURPLE_D) for dx in (2.7, 1.8, 0.9)) + word(0, GOLD)
+    body += (f'<path d="{swash}" stroke="{PURPLE_D}" stroke-width="4.5" fill="none" '
+             f'stroke-linecap="round" transform="translate(2,2)"/>'
+             f'<path d="{swash}" stroke="{GOLD}" stroke-width="3" fill="none" stroke-linecap="round"/>')
+    if tag:
+        t = (f'font-size="9" font-weight="600" letter-spacing="2.6" lengthAdjust="spacing" '
+             f'style="font-family:{_WM_TAG_FONT}"')
+        body += (f'<text x="270" y="22.88" textLength="68.6" {t} fill="#fff" opacity=".9">THE KEEPER</text>'
+                 f'<text x="270" y="34.88" textLength="81.4" {t} fill="{GOLD}">SPORTSOURCE</text>')
+    return (f'<svg class="wm {cls}" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" '
+            f'aria-label="Babies &amp; Boomer" focusable="false">{body}</svg>')
+
+
+def wordmark_html() -> str:
+    """The masthead wordmark: the full lockup with the tagline, and the
+    smaller cut without it for phones and mid widths (CSS shows one)."""
+    return (_wm_svg("wm-full", 352, 54, 44, 34.32, 250, "M 75.0 48 Q 162.5 53 256 42", True)
+            + _wm_svg("wm-phone", 196, 44, 34, 26.52, 186, "M 55.8 38 Q 120.9 43 192 32", False))
 
 
 def _wave_d(amp: float, phase: float, second: float = 0.45) -> str:

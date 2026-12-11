@@ -2021,7 +2021,7 @@ def render_home() -> None:
     decisions while they're still open, draft prep once they're locked, the
     draft recap once it wraps, and title odds once the season's live. See
     kreeper/phase.py for how the phase is inferred. The top-bar masthead
-    (kbar) already carries the branding and phase status, so Home goes
+    already carries the branding and phase status, so Home goes
     straight into content."""
     if _render_playoff_home():  # the playoffs (or ?playoffs=1): Home is the bracket
         return
@@ -6441,7 +6441,7 @@ def _masthead_right(current: str) -> str:
 st.markdown(
     f'<div class="masthead">'
     f'<a class="mh-home" href="?p=home" target="_self">'
-    f'{theme.logo_html(30, None, "Babies &amp; Boomer")}</a>'
+    f'{theme.wordmark_html()}</a>'
     f'{_masthead_right(_current_phase())}'
     f'</div>',
     unsafe_allow_html=True,
