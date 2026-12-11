@@ -46,6 +46,36 @@ def current_week(league_id: Optional[str] = None) -> int:
     return max(0, min(wk, regular_season_weeks(league_id)))
 
 
+def last_week(league_id: Optional[str] = None) -> int:
+    """The league's last fantasy week: the end of its playoffs (Sleeper's
+    playoff settings, as the Playoffs page reads them)."""
+    league_id = league_id or config.league()["sleeper_league_id"]
+    try:
+        from . import playoffs
+        return max(playoffs._settings(league_id)["playoff_weeks"])
+    except Exception:  # noqa: BLE001
+        return regular_season_weeks(league_id) + 3
+
+
+def live_week(league_id: Optional[str] = None) -> int:
+    """The week actually being played per Sleeper's NFL clock, playoffs
+    included — unlike current_week(), which stops at the last regular-season
+    week (standings, odds and the season sims want that one). Clamped to the
+    league's last playoff week; 0 before the season starts."""
+    state = sleeper.get_nfl_state() or {}
+    typ = str(state.get("season_type") or "")
+    if typ in ("pre", "off"):
+        return 0
+    last = last_week(league_id)
+    if typ == "post":  # the NFL's postseason: every fantasy week is over
+        return last
+    try:
+        wk = int(state.get("week") or 0)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(wk, last))
+
+
 def week_results(league_id: Optional[str] = None, week: int = 1) -> List[Dict[str, Any]]:
     """One week's head-to-head results:
     [{matchup_id, home: {owner, roster_id, points}, away: {...},

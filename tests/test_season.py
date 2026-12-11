@@ -430,3 +430,24 @@ def test_reproduces_sleepers_2026_records_and_seeding():
     assert [r["wins"] for r in table] == [fx["records"][r][0] for r in fx_order]
     # Trevor Weldy (14-12, more points than the other 14-12) is 5th, not 3rd
     assert table[4]["owner"] == "964873449275473920"
+
+
+# ---------------------------------------------------------------- live_week
+def _weeks(state, start=14, teams=4):
+    lg = {"settings": {"playoff_week_start": start, "playoff_teams": teams, "playoff_round_type": 2}}
+    with patch("kreeper.sleeper.get_nfl_state", return_value=state), \
+         patch("kreeper.sleeper.get_league", return_value=lg):
+        return season.current_week("L"), season.live_week("L")
+
+
+def test_live_week_keeps_going_into_the_playoffs():
+    # B&B: regular season 1-13, two-week rounds over weeks 14-17
+    assert _weeks({"season_type": "regular", "week": 14}) == (13, 14)
+    assert _weeks({"season_type": "regular", "week": 17}) == (13, 17)
+    assert _weeks({"season_type": "regular", "week": 18}) == (13, 17)
+    assert _weeks({"season_type": "post", "week": 1})[1] == 17
+
+
+def test_live_week_matches_current_week_in_the_regular_season():
+    assert _weeks({"season_type": "regular", "week": 9}) == (9, 9)
+    assert _weeks({"season_type": "pre", "week": 0}) == (0, 0)

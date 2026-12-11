@@ -2233,7 +2233,13 @@ def get_week_ctx(week: int) -> dict:
     refreshing every 30s for eight phones is still one call per source.
 
     sides: {owner: {mid, starters, players, actual}}; starters are aligned
-    to `slots` the way Sleeper stores them."""
+    to `slots` the way Sleeper stores them.
+
+    In a playoff week, `labels` names each game ({frozenset(a, b): "Semifinal
+    · leg 1 of 2"}) from the playoff Home's bracket (kreeper/playoff_home.py),
+    and teams Sleeper leaves unpaired (B&B's Chase 9 v 10 is not a Sleeper
+    matchup) are paired the way the league's format plays them, under a
+    made-up matchup id. `three` lists a three-way Chase week's teams."""
     lid = LEAGUE["sleeper_league_id"]
     games = gameday.load_week(SEASON, week)
     live = gameday.any_live(games)
@@ -2243,15 +2249,27 @@ def get_week_ctx(week: int) -> dict:
     roster_players = {r2o[int(r["roster_id"])]: [str(p) for p in (r.get("players") or [])] for r in rosters}
     slots = [s for s in (sleeper.get_league(lid).get("roster_positions") or [])
              if s not in ("BN", "IR", "TAXI")]
-    sides = {}
+    sides, loose = {}, {}
     for m in rows:
         o = r2o.get(int(m.get("roster_id") or 0))
-        if not o or m.get("matchup_id") is None:
+        if not o:
             continue
-        sides[o] = {"owner": o, "mid": m["matchup_id"],
-                    "starters": [str(p) for p in (m.get("starters") or [])],
-                    "players": [str(p) for p in (m.get("players") or [])] or roster_players.get(o, []),
-                    "actual": {str(k): float(v or 0) for k, v in (m.get("players_points") or {}).items()}}
+        (sides if m.get("matchup_id") is not None else loose)[o] = {
+            "owner": o, "mid": m.get("matchup_id"),
+            "starters": [str(p) for p in (m.get("starters") or [])],
+            "players": [str(p) for p in (m.get("players") or [])] or roster_players.get(o, []),
+            "actual": {str(k): float(v or 0) for k, v in (m.get("players_points") or {}).items()}}
+    labels, three = {}, []
+    if week > season.regular_season_weeks():
+        for i, g in enumerate(_po_games(week)):
+            if g["kind"] == "three":
+                three = [o for o in g["teams"] if o in sides or o in loose]
+                continue
+            a, b = g["a"], g["b"]
+            labels[frozenset((a, b))] = g["label"]
+            if a in loose and b in loose:
+                for o in (a, b):
+                    sides[o] = {**loose.pop(o), "mid": 9000 + i}
     # Projections are Sleeper's, discounted by each player's chance of missing
     # the game. Sleeper is slow to zero an Out player, and undiscounted the
     # lineup advice told people to START him (Breece Hall, Out, quad).
@@ -2262,7 +2280,33 @@ def get_week_ctx(week: int) -> dict:
             if miss:
                 proj[pid] = round(proj[pid] * (1 - miss), 2)
     return {"week": week, "games": games, "live": live, "slots": slots, "sides": sides,
-            "proj": proj}
+            "proj": proj, "labels": labels, "three": three, "loose": loose}
+
+
+_PO_LABEL = {"sf1": "Semifinal", "sf2": "Semifinal", "title": "Championship",
+             "c1": "Chase for the Pick", "c2": "Chase for the Pick", "c3": "Chase for the Pick",
+             "three": "Chase three-way", "final": "Chase final"}
+
+
+def _po_games(week: int) -> list:
+    """The playoff games that play `week`, from the playoff Home's bracket
+    state: [{kind: "h2h", a, b, label} | {kind: "three", teams, label}].
+    [] when the bracket can't be read (Live then shows Sleeper's pairs)."""
+    try:
+        state = get_playoff_state(week, _po_last_champ()) or {}
+    except Exception:  # noqa: BLE001
+        return []
+    out = []
+    for k, g in (state.get("games") or {}).items():
+        wks = list(g.get("weeks") or [])
+        if week not in wks:
+            continue
+        label = _PO_LABEL.get(k, "Playoffs") + (f" · leg {wks.index(week) + 1} of {len(wks)}" if len(wks) > 1 else "")
+        if g.get("kind") == "three":
+            out.append({"kind": "three", "teams": list(g.get("teams") or []), "label": label})
+        elif g.get("a") and g.get("b"):
+            out.append({"kind": "h2h", "a": g["a"], "b": g["b"], "label": label})
+    return out
 
 
 def _outlook(ctx: dict, side: dict, starters=None) -> dict:
@@ -2351,7 +2395,7 @@ def _hero_html(a: str, b: str, *, pill: str, big_a: float, big_b: float, kicker:
     side royal with your best player, theirs black, the win probability as the
     gold cover number in the middle, then four tiles."""
     tiles = "".join(f'<div><span>{k}</span><b class="{c}">{v}</b><i>{s_}</i></div>' for k, v, s_, c in cells)
-    ra, rb = _rec_of(a), _rec_of(b)
+    ra, rb = _rec_at(a), _rec_at(b)  # as it stood going in, in a preview
     lab = f"{kicker} · {pill}".replace("&middot;", "·").upper()
     return (
         f'<div class="kx xb"><div class="xb-s me">{_ph_img(photo_a, "xb-ph")}<div class="xb-t">'
@@ -2493,8 +2537,10 @@ def _render_home_my_week(me: str, cur: int) -> None:
             cells=[("Projected final", f'{a["final"]:.0f}&ndash;{b["final"]:.0f}', "actual + what's left", "good"),
                    ("Still to play", str(a["left"]), f'theirs {b["left"]}', ""),
                    lineup_cell,
-                   ("Record", f'{rec["wins"]}&ndash;{rec["losses"]}' if rec else "&mdash;",
-                    f'#{rec["rank"]} in the league' if rec else "", "")]),
+                   (("Record", _rec_at(me).replace("-", "&ndash;") or "&mdash;", "going into the week", "")
+                    if _preview_week() else
+                    ("Record", f'{rec["wins"]}&ndash;{rec["losses"]}' if rec else "&mdash;",
+                     f'#{rec["rank"]} in the league' if rec else "", ""))]),
             unsafe_allow_html=True)
         left = sorted((g for g in ctx["games"].values() if g.get("state") == "pre" and g.get("home")),
                       key=gameday.kickoff_ts)
@@ -2570,6 +2616,13 @@ def _preview_week():
 def _view_week() -> int:
     """The week Home and Live are about: the preview week, else Sleeper's."""
     return _preview_week() or season.current_week()
+
+
+def _live_week() -> int:
+    """The week Live and Matchup are about: the preview week, else the week
+    being played now, playoff weeks included (_view_week stops at the last
+    regular-season week; Home switches to the playoff page by then)."""
+    return _preview_week() or season.live_week()
 
 
 def _league_playoffs() -> bool:
@@ -3103,7 +3156,7 @@ def _h2h_html(ctx: dict, sa: dict, sb: dict) -> str:
 def render_live() -> None:
     st.markdown(theme.section_head('<span class="g">Live</span>', "every Kreeper matchup", page=True),
                 unsafe_allow_html=True)
-    cur = _view_week()
+    cur = _live_week()
     if not cur:
         st.info("🏈 Live scores show up here once the season kicks off.")
         return
@@ -3136,11 +3189,22 @@ def render_live() -> None:
         pairs = _pairs(ctx, me)
         st.markdown(theme.section_head("Every <span class=\"g\">Matchup</span>",
                                        "yours first" if me else ""), unsafe_allow_html=True)
+        labels = ctx.get("labels") or {}
+        if me and ctx.get("three") and me in ctx["three"]:
+            pass  # his game is the three-way, listed below
+        elif me and labels and not any(me in (sa["owner"], sb["owner"]) for sa, sb in pairs):
+            st.caption(f"No game for {config.manager_name(me)} in Week {cur}.")
+        if any("leg" in v for v in labels.values()):
+            st.caption("Playoff rounds are two-week totals: each card is this week's leg. "
+                       "Home has the round totals and the bracket.")
         cards = []
         for i, (sa, sb) in enumerate(pairs):
             a, b = _outlook(ctx, sa), _outlook(ctx, sb)
             wp = _wp(a, b)
             mine = me is not None and sa["owner"] == me
+            tag = labels.get(frozenset((sa["owner"], sb["owner"])))
+            if tag:
+                cards.append(f'<div class="eyebrow pad">{tag}</div>')
 
             def half(side, o, cls):
                 r = _rec_of(side["owner"])
@@ -3154,6 +3218,17 @@ def render_live() -> None:
                 f'{half(sb, b, "b")}</div>'
                 + (f'<div class="eyebrow pad">Your matchup &middot; slot by slot</div>{_h2h_html(ctx, sa, sb)}' if mine else ""))
         st.markdown('<div class="kx">' + "".join(cards) + '</div>', unsafe_allow_html=True)
+        if ctx.get("three"):
+            pts = sorted(((o, _outlook(ctx, ctx["sides"].get(o) or ctx["loose"][o]))
+                          for o in ctx["three"]), key=lambda t: -t[1]["points"])
+            st.markdown(theme.section_head("Chase <span class=\"g\">three-way</span>",
+                                           "own score each &middot; top two go on"), unsafe_allow_html=True)
+            st.markdown('<div class="kx">' + "".join(
+                f'<div class="sr{" me" if o == me else ""}"><span class="sr-n">{i}</span>'
+                f'<div class="sr-t"><b>{config.manager_name(o)}</b>'
+                f'<span>proj {ot["final"]:.0f} &middot; {ot["left"]} to play</span></div>'
+                f'<span class="sr-k">{ot["points"]:.1f}</span></div>'
+                for i, (o, ot) in enumerate(pts, 1)) + '</div>', unsafe_allow_html=True)
         if not me:
             st.caption("Pick your team (masthead, top right) to see your matchup slot by slot.")
 
@@ -3166,13 +3241,15 @@ def render_matchup() -> None:
     st.markdown(theme.section_head('<span class="g">Matchup</span>', "your next game &middot; start / sit", page=True),
                 unsafe_allow_html=True)
     me = _need_me("Matchup")
-    cur = season.current_week()
+    cur = season.live_week()
     if me is None:
         return
     if not cur:
         st.info("🏈 Matchups show up here once the season kicks off.")
         return
     aw = gameday.advice_week(cur, get_week_ctx(cur)["games"])
+    if aw > cur and aw > season.last_week():
+        aw = cur  # the season's last week: there is no next week to set
     adv = _advice(me, aw)
     ctx = get_week_ctx(aw)
     pair = next((ab for ab in _pairs(ctx, me) if ab[0]["owner"] == me), None)
@@ -6189,9 +6266,9 @@ def _masthead_right(current: str) -> str:
     Week 4 of 13") and the whose-phone chip, which opens the team dropdown.
     In every other phase, the phase status line."""
     if current == "in_season":
-        wk = season.current_week()
+        wk = season.live_week()
         total = season.regular_season_weeks()
-        line = f'Week {wk} of {total}' if wk else "Kickoff"
+        line = (f'Playoffs &middot; Week {wk}' if wk > total else f'Week {wk} of {total}') if wk else "Kickoff"
         me = _me()
         chip = (f'<span class="mechip" role="button" data-toggle="bb-pop-me"><span class="av sm">{_initials(me)}</span>'
                 f'{_team_of(me)} <i>&#9662;</i></span>' if me else
