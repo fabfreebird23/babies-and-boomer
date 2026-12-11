@@ -2425,6 +2425,7 @@ def _render_home_offseason() -> None:
 
 def render_rookies() -> None:
     st.markdown(f'<h2 class="two-tone">{SEASON} Top <span class="g">Rookies</span></h2>', unsafe_allow_html=True)
+    _last_summer("last summer's rookie class and draft ADP")
     st.caption("This year's NFL rookie class ranked by our consensus ADP — your rookie-keeper targets.")
     df = build_rookies_table(40)
     if df.empty:
@@ -3499,8 +3500,24 @@ def build_mock_draft(rookie_factor: float | None = None) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def _last_summer(what: str) -> None:
+    """Once this year's draft is done, the pre-season pages are history: say
+    so up top and point at the page that's about next year. Styled inline so
+    it needs nothing new from theme.py."""
+    if current_draft_done():
+        st.markdown(
+            '<div style="background:rgba(255,206,31,.14);border:1px solid var(--gold-d,#c99700);'
+            'border-left:4px solid var(--gold-d,#c99700);border-radius:8px;padding:9px 12px;'
+            'font-size:13px;line-height:1.5;margin:0 0 12px;color:var(--ink,#241a40);">'
+            f'This is <b>{what}</b>, from before the {SEASON} draft. For next year, see '
+            '<a href="?p=inseason&g=week&t=keepers" target="_self" '
+            'style="color:var(--purple,#4b2d9f);font-weight:700;">'
+            f'{SEASON + 1} Keepers &rarr;</a></div>', unsafe_allow_html=True)
+
+
 def render_mock_draft() -> None:
     st.markdown('<h2 class="two-tone">Projected <span class="g">Draft</span></h2>', unsafe_allow_html=True)
+    _last_summer("last summer's mock draft")
     st.caption("A full projected board: each team's likely keepers (locked in, declared + "
                "best by value) sit in their pick slots, and every other pick is the "
                "best available by consensus ADP with our league's rookie premium.")
@@ -3565,6 +3582,7 @@ def render_my_keepers() -> None:
     if locked:
         st.warning(f"Keeper submissions closed on **{deadline:%b %d, %Y · %-I:%M %p}**. "
                    "The board is final — selections are read-only.")
+        _last_summer(f"the locked {SEASON} keeper board")
     elif deadline:
         st.caption(f"Submissions close **{deadline:%b %d, %Y · %-I:%M %p}**.")
 
