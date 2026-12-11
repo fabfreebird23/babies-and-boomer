@@ -132,22 +132,65 @@ def season_results(league_id: Optional[str] = None,
     return out
 
 
-def standings(league_id: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Live standings, best first: [{owner, wins, losses, ties, points_for,
-    points_against, streak, rank, weeks_played}].
+def plays_median(league_id: Optional[str] = None) -> bool:
+    """True when the league plays the weekly league-median game (Sleeper's
+    `league_average_match`): every week each team also gets a second W/L for
+    scoring above the median of that week's scores. Leagues without it (The
+    Kreeper League) get plain head-to-head records everywhere below."""
+    league_id = league_id or config.league()["sleeper_league_id"]
+    try:
+        from . import playoffs
+        return bool(playoffs._settings(league_id).get("median"))
+    except Exception:  # noqa: BLE001
+        return False
 
-    Sorted on (wins desc, points_for desc) — deliberately the same tiebreak
-    Sleeper itself shows, so this page can never disagree with the app the
-    league actually plays on.
+
+def median_results(games: List[Dict[str, Any]]) -> Dict[str, str]:
+    """{owner: "W"|"L"|"T"} for one week's median game, from that week's
+    head-to-head results. The median is the middle score (the mean of the two
+    middle scores with an even team count); above it is a win, below a loss,
+    and a score exactly ON it a tie. With 10 teams and no tie at the middle
+    that is simply top five win, bottom five lose, which reproduces Sleeper's
+    roster records for every week of B&B's 2026 season."""
+    pts: Dict[str, float] = {}
+    for g in games:
+        for side in (g["home"], g["away"]):
+            if side.get("owner"):
+                pts[side["owner"]] = float(side["points"])
+    if len(pts) < 2:
+        return {}
+    order = sorted(pts.values())
+    n = len(order)
+    mid = order[n // 2] if n % 2 else (order[n // 2 - 1] + order[n // 2]) / 2
+    return {o: "W" if p > mid else "L" if p < mid else "T" for o, p in pts.items()}
+
+
+def standings(league_id: Optional[str] = None, median: Optional[bool] = None) -> List[Dict[str, Any]]:
+    """Live standings, best first: [{owner, wins, losses, ties, games,
+    points_for, points_against, streak, rank, weeks_played, median,
+    h2h_wins, h2h_losses, h2h_ties, median_wins, median_losses, median_ties}].
+
+    `wins`/`losses`/`ties` are the league's real record: head-to-head plus,
+    in a league that plays the median game (`median`, default: the league's
+    own setting), that week's median result, exactly as Sleeper counts them
+    (20-6 after 13 weeks). The `h2h_*` fields are head-to-head alone; the
+    streak and the per-week `results` are head-to-head too (nobody calls
+    beating the median a win streak).
+
+    Sorted on (wins desc, points_for desc) — Sleeper's own seeding, so this
+    page can never disagree with the app the league actually plays on.
 
     Record comes from the real week-by-week results rather than Sleeper's
     roster `settings.wins`, so it stays consistent with the matchup views
     here and can be recomputed for any prefix of the season.
     """
     league_id = league_id or config.league()["sleeper_league_id"]
+    if median is None:
+        median = plays_median(league_id)
     r2o = _roster_to_owner(league_id)
     tally: Dict[str, Dict[str, Any]] = {
-        o: {"owner": o, "wins": 0, "losses": 0, "ties": 0,
+        o: {"owner": o, "h2h_wins": 0, "h2h_losses": 0, "h2h_ties": 0,
+            "median_wins": 0, "median_losses": 0, "median_ties": 0,
             "points_for": 0.0, "points_against": 0.0, "results": []}
         for o in r2o.values() if o
     }
@@ -162,15 +205,26 @@ def standings(league_id: Optional[str] = None) -> List[Dict[str, Any]]:
                 rec["points_for"] += side["points"]
                 rec["points_against"] += opp["points"]
                 if g["tie"]:
-                    rec["ties"] += 1
+                    rec["h2h_ties"] += 1
                     rec["results"].append("T")
                 elif g["winner"] == side["owner"]:
-                    rec["wins"] += 1
+                    rec["h2h_wins"] += 1
                     rec["results"].append("W")
                 else:
-                    rec["losses"] += 1
+                    rec["h2h_losses"] += 1
                     rec["results"].append("L")
+        if median:
+            for o, res in median_results(results[wk]).items():
+                rec = tally.get(o)
+                if rec is not None:
+                    rec[{"W": "median_wins", "L": "median_losses", "T": "median_ties"}[res]] += 1
 
+    for r in tally.values():
+        r["median"] = bool(median)
+        r["wins"] = r["h2h_wins"] + r["median_wins"]
+        r["losses"] = r["h2h_losses"] + r["median_losses"]
+        r["ties"] = r["h2h_ties"] + r["median_ties"]
+        r["games"] = r["wins"] + r["losses"] + r["ties"]
     rows = sorted(tally.values(), key=lambda r: (-r["wins"], -r["points_for"]))
     for i, r in enumerate(rows, 1):
         r["rank"] = i
@@ -199,11 +253,15 @@ def luck(league_id: Optional[str] = None) -> List[Dict[str, Any]]:
 
     `expected_wins` is what they'd have if every week they'd played the whole
     league instead of one opponent: each week, the fraction of teams they
-    outscored. `luck` is actual wins minus that — positive means the schedule
-    has been kind. Best-record-first, same order as standings().
+    outscored — plus, in a median league, the median result they actually
+    got (beating the median needs no opponent, so it is never luck). `luck`
+    is actual wins (the full record, median games included) minus that —
+    positive means the schedule has been kind. Best-record-first, same order
+    as standings(). `h2h_wins` is the head-to-head part alone.
     """
     league_id = league_id or config.league()["sleeper_league_id"]
     results = season_results(league_id)
+    median = plays_median(league_id)
 
     expected: Dict[str, float] = {}
     for wk in sorted(results):
@@ -218,16 +276,21 @@ def luck(league_id: Optional[str] = None) -> List[Dict[str, Any]]:
             beat = sum(1 for o, p in scores if o != owner and pts > p)
             drew = sum(1 for o, p in scores if o != owner and pts == p)
             expected[owner] = expected.get(owner, 0.0) + (beat + 0.5 * drew) / (n - 1)
+        if median:
+            for owner, res in median_results(results[wk]).items():
+                expected[owner] = expected.get(owner, 0.0) + {"W": 1.0, "T": 0.5}.get(res, 0.0)
 
     out = []
-    for row in standings(league_id):
+    for row in standings(league_id, median=median):
         exp = round(expected.get(row["owner"], 0.0), 2)
         out.append({
             "owner": row["owner"],
             "wins": row["wins"],
+            "h2h_wins": row["h2h_wins"],
             "expected_wins": exp,
             "luck": round(row["wins"] - exp, 2),
             "points_for": row["points_for"],
+            "median": median,
         })
     return out
 
@@ -278,7 +341,7 @@ def power_rankings(league_id: Optional[str] = None) -> List[Dict[str, Any]]:
     scored = []
     for row in table:
         o = row["owner"]
-        gp = row["weeks_played"] or 1
+        gp = row.get("games") or row["weeks_played"] or 1  # median games count
         win_pct = (row["wins"] + 0.5 * row["ties"]) / gp
         scoring = (avg(per_week.get(o, [])) - lo) / span
         form = (avg(recent.get(o, [])) - rlo) / rspan
@@ -335,7 +398,8 @@ def playoff_odds(league_id: Optional[str] = None, playoff_teams: Optional[int] =
 
     Each remaining game is simulated from the two teams' scoring
     distributions so far (normal around their mean, spread by their own
-    week-to-week standard deviation), then the final table is sorted by the
+    week-to-week standard deviation), plus the weekly median game in a
+    league that plays it, then the final table is sorted by the
     league's real tiebreak (wins, then points-for) and the top
     `playoff_teams` make it.
 
@@ -369,6 +433,7 @@ def playoff_odds(league_id: Optional[str] = None, playoff_teams: Optional[int] =
     sd = {o: stdev(v) for o, v in scores.items()}
     base = {r["owner"]: (r["wins"], r["points_for"]) for r in table}
     rest = remaining_schedule(league_id)
+    median = bool(table[0].get("median"))
 
     rng = random.Random(seed)
     made = {r["owner"]: 0 for r in table}
@@ -378,15 +443,21 @@ def playoff_odds(league_id: Optional[str] = None, playoff_teams: Optional[int] =
         wins = {o: w for o, (w, _pf) in base.items()}
         pf = {o: p for o, (_w, p) in base.items()}
         for _wk, pairs in rest.items():
+            week_pts: Dict[str, float] = {}
             for a, b in pairs:
                 sa = rng.gauss(mu.get(a, 100.0), sd.get(a, 20.0))
                 sb = rng.gauss(mu.get(b, 100.0), sd.get(b, 20.0))
+                week_pts[a], week_pts[b] = sa, sb
                 pf[a] = pf.get(a, 0.0) + sa
                 pf[b] = pf.get(b, 0.0) + sb
                 if sa >= sb:
                     wins[a] = wins.get(a, 0) + 1
                 else:
                     wins[b] = wins.get(b, 0) + 1
+            if median and week_pts:
+                # the weekly median game: top half of the week's scores win it
+                for o in sorted(week_pts, key=week_pts.get, reverse=True)[:len(week_pts) // 2]:
+                    wins[o] = wins.get(o, 0) + 1
         order = sorted(wins, key=lambda o: (-wins[o], -pf.get(o, 0.0)))
         for o in order[:playoff_teams]:
             made[o] += 1

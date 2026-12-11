@@ -1126,12 +1126,18 @@ def _no_season_yet(what: str) -> bool:
 def render_standings() -> None:
     st.markdown(theme.section_head('Standings &amp; <span class="g">Scoreboard</span>',
                                     f'top {PLAYOFF_TEAMS} make the bracket', page=True), unsafe_allow_html=True)
-    st.caption("Live from real weekly results. Sorted by record, then points for — "
-               "the same tiebreak Sleeper uses.")
     if _no_season_yet("The standings table"):
         return
 
     table = get_standings()
+    _med = bool(table and table[0].get("median"))
+    st.caption("Live from real weekly results. Records count the weekly league-median game "
+               "the way Sleeper does (a second win or loss each week for scoring above or "
+               "below the league median), so they match Sleeper's seeding: record, then "
+               "points for. Each row also shows the head-to-head record alone (H2H); streaks are head-to-head."
+               if _med else
+               "Live from real weekly results. Sorted by record, then points for — "
+               "the same tiebreak Sleeper uses.")
     played = max(r["weeks_played"] for r in table)
     total = season.regular_season_weeks()
     leader = table[0]
@@ -1146,6 +1152,8 @@ def render_standings() -> None:
              ("Weeks played", str(played), f"{total - played} to play"),
              ("Playoff line", f'{cut["wins"]}&ndash;{cut["losses"]}' if cut else "&mdash;",
               f'{config.manager_name(cut["owner"])}, #{PLAYOFF_TEAMS}' if cut else "")]
+    _kick = (f"Standings · week {played + 1} of {total}" if played < total
+             else "Standings · regular season final")
     if mine:
         _pf_rank = sorted(table, key=lambda r: -r["points_for"]).index(mine) + 1
         _rec = f'{mine["wins"]}&ndash;{mine["losses"]}'
@@ -1154,10 +1162,10 @@ def render_standings() -> None:
                  f"{_rec}, {_ordinal(_pf_rank)} in points for" +
                  (" — inside the line" if mine["rank"] <= PLAYOFF_TEAMS else
                   f" — {mine['rank'] - PLAYOFF_TEAMS} spot{'s' if mine['rank'] - PLAYOFF_TEAMS != 1 else ''} out"))
-        st.markdown(_bh("ink", f"Standings · week {played + 1} of {total}", _ordinal(mine["rank"]), _line,
+        st.markdown(_bh("ink", _kick, _ordinal(mine["rank"]), _line,
                         grid=_grid), unsafe_allow_html=True)
     else:
-        st.markdown(_bh("ink", f"Standings · week {played + 1} of {total}", f'{leader["wins"]}&ndash;{leader["losses"]}',
+        st.markdown(_bh("ink", _kick, f'{leader["wins"]}&ndash;{leader["losses"]}',
                         f'{config.manager_name(leader["owner"])} leads the league', grid=_grid),
                     unsafe_allow_html=True)
     lo = min(r["points_for"] for r in table)
@@ -1165,6 +1173,9 @@ def render_standings() -> None:
     body = []
     for r in table:
         rec = f'{r["wins"]}-{r["losses"]}' + (f'-{r["ties"]}' if r["ties"] else "")
+        if _med:
+            rec += (f' &middot; {r["h2h_wins"]}-{r["h2h_losses"]}'
+                    + (f'-{r["h2h_ties"]}' if r["h2h_ties"] else "") + " H2H")
         if r["rank"] == PLAYOFF_TEAMS + 1:
             body.append(f'<div class="sr-cut"><span>PLAYOFF LINE &middot; TOP {PLAYOFF_TEAMS} MAKE THE BRACKET</span></div>')
         w = 18 + 82 * (r["points_for"] - lo) / span
@@ -1289,9 +1300,11 @@ def render_power() -> None:
         )
 
     st.markdown(theme.section_head('Luck', 'expected vs. actual wins'), unsafe_allow_html=True)
-    st.caption("Expected wins = what your scores would've earned against the whole league "
-               "each week. Positive luck means the schedule has been kind.")
     rows = sorted(get_luck(), key=lambda r: -r["luck"])
+    st.caption("Expected wins = what your scores would've earned against the whole league "
+               "each week" + (", plus the median win if you cleared the league median (wins "
+                              "include the median game, as on Sleeper)" if rows and rows[0].get("median") else "")
+               + ". Positive luck means the schedule has been kind.")
     lbody = "".join(
         f'<tr><td class="pl">{config.manager_name(r["owner"])}</td>'
         f'<td class="num">{r["wins"]}</td>'
@@ -2439,10 +2452,11 @@ def _preview_banner() -> None:
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def _records_at(week: int) -> dict:
-    """{owner: "W-L"} from the head-to-head results before `week` (the
-    standings' own rule: no median games), for the preview."""
+    """{owner: "W-L"} from the results before `week`, median games included
+    when the league plays them (the standings' own rule), for the preview."""
     try:
-        recs = stakes.records_before(LEAGUE["sleeper_league_id"], week, median=False)
+        recs = stakes.records_before(LEAGUE["sleeper_league_id"], week,
+                                     median=season.plays_median(LEAGUE["sleeper_league_id"]))
     except Exception:  # noqa: BLE001
         return {}
     return {o: f'{r["wins"]}-{r["losses"]}' for o, r in recs.items()}

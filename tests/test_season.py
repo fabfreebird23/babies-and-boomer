@@ -347,3 +347,86 @@ def test_invalidate_league_cache_drops_trade_files(tmp_path, monkeypatch):
         (tmp_path / n).write_text("{}")
     sleeper.invalidate_league_cache("L")
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted(keep)
+
+
+# ------------------------------------------------------- league-median game
+import json  # noqa: E402
+
+FIXTURE = Path(__file__).resolve().parent / "fixtures" / "bb_2026_regular_season.json"
+
+
+def _run_median(fn, by_week=None, rosters=None, start=4):
+    lg = {"settings": {"playoff_week_start": start, "league_average_match": 1}}
+    ctxs = [
+        patch("kreeper.sleeper.get_rosters", return_value=rosters or ROSTERS),
+        patch("kreeper.sleeper.get_league", return_value=lg),
+        patch("kreeper.sleeper.get_matchups", side_effect=_matchups_fn(PLAYED if by_week is None else by_week)),
+        patch("kreeper.sleeper.get_nfl_state", return_value={}),
+    ]
+    for c in ctxs:
+        c.start()
+    try:
+        return fn()
+    finally:
+        for c in ctxs:
+            c.stop()
+
+
+def test_median_off_without_the_league_setting():
+    table = _run(lambda: season.standings("fake"))
+    assert not any(r["median"] for r in table)
+    assert all(r["wins"] == r["h2h_wins"] for r in table)
+
+
+def test_median_standings_add_a_second_result_each_week():
+    by = {r["owner"]: r for r in _run_median(lambda: season.standings("fake"))}
+    # wk1 scores 100 90 120 80 (median 95): carol, alice win it
+    # wk2 80 110 95 70 (median 87.5): carol, bob ; wk3 105 100 60 130 (102.5): carol, alice
+    assert (by["carol"]["wins"], by["carol"]["losses"]) == (6, 0)
+    assert (by["alice"]["h2h_wins"], by["alice"]["median_wins"], by["alice"]["wins"]) == (2, 2, 4)
+    assert (by["bob"]["wins"], by["bob"]["losses"]) == (2, 4)
+    assert (by["dave"]["wins"], by["dave"]["losses"]) == (0, 6)
+    assert by["carol"]["games"] == 6 and by["carol"]["weeks_played"] == 3
+    # the streak stays head-to-head
+    assert by["alice"]["streak"] == "W1"
+
+
+def test_score_exactly_on_the_median_is_a_tie():
+    games = [{"home": {"owner": "a", "points": 100}, "away": {"owner": "b", "points": 90}},
+             {"home": {"owner": "c", "points": 90}, "away": {"owner": "d", "points": 80}}]
+    # even count: median = (90 + 90) / 2 = 90, both 90s sit on it
+    assert season.median_results(games) == {"a": "W", "b": "T", "c": "T", "d": "L"}
+
+
+def test_median_luck_counts_the_median_game_in_expected_wins():
+    rows = {r["owner"]: r for r in _run_median(lambda: season.luck("fake"))}
+    # carol outscored everyone every week (3 all-play) + 3 median wins = 6
+    assert rows["carol"]["expected_wins"] == 6.0 and rows["carol"]["luck"] == 0
+    # luck is unchanged by the median game: it's never schedule luck
+    plain = {r["owner"]: r for r in _run(lambda: season.luck("fake"))}
+    for o in rows:
+        assert rows[o]["luck"] == plain[o]["luck"]
+
+
+def test_median_power_rankings_win_pct_counts_every_game():
+    ranks = _run_median(lambda: season.power_rankings("fake"))
+    assert next(r for r in ranks if r["owner"] == "carol")["win_pct"] == 1.0
+    assert next(r for r in ranks if r["owner"] == "alice")["win_pct"] == round(4 / 6, 3)
+
+
+def test_reproduces_sleepers_2026_records_and_seeding():
+    """Acceptance: B&B's real weeks 1-13 rebuild Sleeper's roster records
+    (median game included) for every team, and seed in Sleeper's order."""
+    fx = json.loads(FIXTURE.read_text())
+    rosters = [{"roster_id": int(r), "owner_id": o} for r, o in fx["rosters"].items()]
+    by_week = {int(w): [tuple(m) for m in rows] for w, rows in fx["weeks"].items()}
+    table = _run_median(lambda: season.standings("bb"), by_week, rosters, start=14)
+    o2r = {o: int(r) for r, o in fx["rosters"].items()}
+    for row in table:
+        assert [row["wins"], row["losses"], row["ties"]] == fx["records"][str(o2r[row["owner"]])], row["owner"]
+    assert table[0]["wins"] == 20 and table[0]["h2h_wins"] == 10
+    # Sleeper's seeding: wins, then points for
+    fx_order = sorted(fx["records"], key=lambda r: -fx["records"][r][0])
+    assert [r["wins"] for r in table] == [fx["records"][r][0] for r in fx_order]
+    # Trevor Weldy (14-12, more points than the other 14-12) is 5th, not 3rd
+    assert table[4]["owner"] == "964873449275473920"
