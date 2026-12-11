@@ -61,7 +61,17 @@ CSS = """
 html, body, [class*="css"]{ font-family:var(--font-body); color:var(--ink);
   font-variant-numeric:tabular-nums; }
 
-[data-testid="stHeader"]{ background:transparent; }
+/* the masthead sits flush at the top of the page: no Streamlit header strip
+   (it is a 60px overlay whose toolbar would sit on the purple band), no top
+   padding on the content column, and no flex gap left by style-only markdown
+   elements — the theme's own <style> element comes before the masthead, and
+   an empty element still takes the column's 16px gap. A display:none
+   element's <style> still applies. */
+[data-testid="stHeader"]{ height:0; min-height:0; background:transparent; }
+[data-testid="stToolbar"], [data-testid="stDecoration"], [data-testid="stStatusWidget"],
+[data-testid="stAppDeployButton"], #MainMenu{ display:none !important; }
+[data-testid="stElementContainer"]:has(> [data-testid="stMarkdown"] [data-testid="stMarkdownContainer"] > style):not(:has([data-testid="stMarkdownContainer"] > :not(style))){
+  display:none !important; }
 /* no sidebar anywhere in this app — hide Streamlit's collapsed-sidebar
    toggle so there's no dangling entry point to an empty panel. */
 [data-testid="stSidebarCollapsedControl"]{ display:none !important; }
@@ -404,7 +414,7 @@ details.dc-row summary:hover{ background:rgba(255,206,31,.08); }
   h1{ font-size:1.5rem !important; }
   h2{ font-size:1.25rem !important; }
   h3{ font-size:1.15rem !important; }
-  .block-container{ padding-left:.6rem !important; padding-right:.6rem !important; padding-top:2.5rem !important; }
+  .block-container{ padding-left:.6rem !important; padding-right:.6rem !important; padding-top:0 !important; }
   .neonwrap{ max-height:none !important; }
 
   
@@ -822,11 +832,11 @@ tr.playoff-cut td{ border-bottom:2px solid var(--accent) !important; }
 /* the page's content column: 3rem gutters on desktop, 12px on phones (the
    phone rule must use this same selector or it loses on specificity) */
 [data-testid="stAppViewContainer"] .block-container{ --block-pad:3rem;
-  padding-left:var(--block-pad) !important; padding-right:var(--block-pad) !important; padding-top:2.6rem !important; }
+  padding-left:var(--block-pad) !important; padding-right:var(--block-pad) !important; padding-top:0 !important; }
 .lb .num{ white-space:nowrap; } table.lb th{ white-space:nowrap; }
 @media (max-width: 640px){
   [data-testid="stAppViewContainer"] .block-container{ --block-pad:12px;
-    padding-left:var(--block-pad) !important; padding-right:var(--block-pad) !important; padding-top:2.5rem !important; }
+    padding-left:var(--block-pad) !important; padding-right:var(--block-pad) !important; padding-top:0 !important; }
   .masthead{ padding-top:10px; padding-bottom:10px; margin-bottom:16px; flex-wrap:nowrap; gap:10px; }
   .mh-home{ margin:-9px 0; }
   .mh-meta{ font-size:9px; letter-spacing:1.2px; flex:0 0 auto; }
