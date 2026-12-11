@@ -63,7 +63,10 @@ def recent_trades(player_name_fn, league_id=None, limit: int = 8) -> List[Dict[s
         for p in picks:
             owner = p.get("owner_id")
             if owner in receives:
-                receives[owner].append(f'{p.get("season")} {_ordinal(int(p.get("round", 0)))}')
+                # whose pick it was: a swap otherwise reads "both get a 2026 11th"
+                orig = r2o.get(int(p.get("roster_id") or 0))
+                whose = (config.manager_name(orig).split() or [""])[0] + "'s " if orig else ""
+                receives[owner].append(f'{whose}{p.get("season")} {_ordinal(int(p.get("round", 0)))}')
         teams = [(config.manager_name(r2o.get(rid, "")), receives.get(rid, [])) for rid in roster_ids]
         ts = tx.get("status_updated")
         date = dt.datetime.fromtimestamp(ts / 1000).strftime("%b %d, %Y") if ts else ""

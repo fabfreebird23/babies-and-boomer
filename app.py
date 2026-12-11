@@ -2024,7 +2024,7 @@ def _history_through_this_season():
     return dataclasses.replace(H, kept_set=kept, rookie_kept_set=rook)
 
 
-def _keeper_outlook_rows(owner: str) -> list:
+def _keeper_outlook_rows(owner: str, market: bool = False) -> list:
     """Every rostered skill player priced for NEXT season under B&B's rules:
     year 1 = the round he came from (ADP may make it cheaper —
     allow_adp_discount), year 2 = up `year2_bump_rounds` (or ADP if cheaper),
@@ -2032,7 +2032,12 @@ def _keeper_outlook_rows(owner: str) -> list:
     moved to a regular slot costs his ORIGINAL rookie draft round
     (rookie_conversion_cost: original_round) and starts the clock; an
     undrafted add keeps at the last round. Pick ownership isn't enforced in
-    this league, so a cost never blocks on a traded-away pick."""
+    this league, so a cost never blocks on a traded-away pick.
+
+    With `market`, the price the player CARRIES in a trade instead: the round
+    and clock follow him, and a rookie keeper converts to a regular at his
+    original rookie draft round (rookie status doesn't travel) — no five
+    picked, no last-round step-down."""
     nxt = SEASON + 1
     hist = _history_through_this_season()
     rules = config.rules()
@@ -2053,7 +2058,19 @@ def _keeper_outlook_rows(owner: str) -> list:
         r = {"_pid": pid, "name": pm.name, "Pos": pm.position, "adp": rank, "adp_rd": adp_rd,
              "nfl": (H.players.get(pid) or {}).get("team") or "", "Rookie": False,
              "cost": None, "ladder": [], "how": "", "blocked": ""}
-        if rookie_keeper_eligible(owner, pid, season=nxt, hist=hist):
+        if market and rookie_keeper_eligible(owner, pid, season=nxt, hist=hist):
+            anchor = rookie_draft_round(pid)
+            if anchor and ROOKIE_CONV_MODE == "original_round":
+                conv = engine.compute({**prof, "next_keep_year": 1, "consecutive_keeper_years": 0,
+                                       "acquired_via": "draft", "original_round": anchor}, adp_rank=rank)
+                c = conv.recommended_round or anchor
+                r.update(Rookie=True, cost=c,
+                         how=(f"Rookie keeper &middot; a trade makes him a regular at his rookie round, R{anchor}"
+                              + (f" &middot; ADP makes it R{c}" if c != anchor else "")))
+            else:
+                r.update(Rookie=True, cost=DRAFT_ROUNDS, last=True,
+                         how="Rookie keeper &middot; converts to a regular at a last-round pick on a trade")
+        elif rookie_keeper_eligible(owner, pid, season=nxt, hist=hist):
             r.update(Rookie=True, cost=DRAFT_ROUNDS, last=True,
                      ladder=[(str(nxt), f"R{DRAFT_ROUNDS}"), ("then", "no clock")],
                      how="Rookie keeper &middot; your last rounds, no 3-year clock")
@@ -2095,7 +2112,8 @@ def _keeper_outlook_rows(owner: str) -> list:
                         else:
                             r["how"] = "Year 3 &middot; costs his ADP round"
             if k is not None:
-                cost = engine.adjust_to_owned(base, owned, DRAFT_ROUNDS) if (base and owned is not None) else base
+                cost = (engine.adjust_to_owned(base, owned, DRAFT_ROUNDS)
+                        if (base and owned is not None and not market) else base)
                 if base and cost is None:
                     r["blocked"] = f"needs a {nxt} pick in R{base} or earlier &middot; you don't own one"
                 elif base is None:
@@ -2117,6 +2135,8 @@ def _keeper_outlook_rows(owner: str) -> list:
                         r["ladder"] = [(str(nxt), f"R{cost} &middot; ADP"), ("", "done")]
         r["Value"] = keeper_value(rank, r["cost"]) if r["cost"] else None
         rows.append(r)
+    if market:
+        return rows
 
     # Pick the five: rookie slots first from rookie-eligible players; a rookie
     # who misses a rookie slot competes for a regular slot at his conversion
@@ -2463,7 +2483,63 @@ def render_recent_trades() -> None:
     st.markdown('<div class="kx">' + "".join(cards) + '</div>', unsafe_allow_html=True)
 
 
+@st.cache_data(ttl=1800, show_spinner=False)
+def get_keeper_market() -> list:
+    """Every rostered player's next-season keeper price as it would travel in
+    a trade (see _keeper_outlook_rows(market=True))."""
+    out = []
+    for o in MANAGERS:
+        for r in _keeper_outlook_rows(o, market=True):
+            if r["cost"] and r["Value"] is not None:
+                out.append({**r, "owner": o})
+    return out
+
+
+def _render_keeper_market_next() -> None:
+    """The Keeper Trade Market once this year's draft is done: next year's
+    prices and value — the same numbers as the next-year Keepers page."""
+    nxt = SEASON + 1
+    st.markdown(f'<h2 class="two-tone">Keeper Trade <span class="g">Market</span></h2>', unsafe_allow_html=True)
+    st.caption(f"Who you could trade for and keep in {nxt}, at the round he'd cost you — the keeper "
+               f"round carries over on a trade. Same prices and value as {nxt} Keepers.")
+    rows = get_keeper_market()
+    if not rows:
+        st.info("No keeper prices yet.")
+        return
+    me = _me()
+    c1, c2 = st.columns(2)
+    with c1:
+        rnd = st.selectbox(f"Costs a {nxt} pick in round", list(range(1, DRAFT_ROUNDS + 1)), index=1, key="tm_rd")
+    with c2:
+        pos_f = st.selectbox("Position", ["All", "QB", "RB", "WR", "TE"], key="tm_pos")
+    view = [r for r in rows if r["cost"] == rnd and (pos_f == "All" or r["Pos"] == pos_f) and r["owner"] != me]
+    view.sort(key=lambda r: (-r["Value"], r["adp"] or 999))
+    if not view:
+        st.info(f"Nobody on another roster costs a {nxt} round-{rnd} pick.")
+        return
+    vmax = max(1, max(abs(r["Value"]) for r in view))
+    out = []
+    for r in view:
+        val = int(r["Value"])
+        rk = ' <span class="rk-badge">RK</span>' if r.get("Rookie") else ""
+        adp = f' &middot; {nxt} ADP #{int(r["adp"])}' if r["adp"] else ""
+        out.append(
+            f'<div class="mk">{_ph_img(r["_pid"], "xl-f")}<div class="mk-n"><b>{r["name"]}{rk}</b>'
+            f'<span>{config.manager_name(r["owner"])} &middot; {r["Pos"]} &middot; {r["how"]}{adp}</span></div>'
+            f'<div class="mk-b"><i class="{"neg" if val < 0 else ""}" style="width:{max(4, 100 * abs(val) / vmax):.0f}%"></i></div>'
+            f'<em class="{"neg" if val < 0 else ""}">{val:+d}</em></div>')
+    st.markdown(f'<p style="margin:.2rem 0 .6rem;">Keepable at <b>{nxt} round {rnd}</b>:</p>',
+                unsafe_allow_html=True)
+    st.markdown('<div class="kx">' + "".join(out[:25]) + '</div>', unsafe_allow_html=True)
+    st.caption(f"Value = his talent on the draft-value curve minus what that round's pick would land in a "
+               f"keeper-depleted draft — the {nxt} Keepers number. **RK** = a rookie keeper now; on a trade "
+               "he converts to a regular keeper at his original rookie draft round and the 3-year clock starts.")
+
+
 def render_trade_targets() -> None:
+    if current_draft_done():
+        _render_keeper_market_next()
+        return
     st.markdown('<h2 class="two-tone">Keeper Trade <span class="g">Market</span></h2>', unsafe_allow_html=True)
     st.caption("Pick the round you'd keep someone at — these are the players across "
                "the league whose keeper cost is that round. The keeper round carries "
@@ -2686,9 +2762,10 @@ def render_trade_analyzer() -> None:
     adp = {str(r["_pid"]): int(r["ADP"]) for _, r in tt.iterrows()}      # ADP rank
 
     names = list(NAME_TO_ID.keys())
+    _mine = config.manager_name(_me()) if _me() else None   # open on the viewer's team
     c1, c2 = st.columns(2)
     with c1:
-        a = st.selectbox("Team A", names, index=0, key="ta_a")
+        a = st.selectbox("Team A", names, index=names.index(_mine) if _mine in names else 0, key="ta_a")
     with c2:
         b = st.selectbox("Team B", [n for n in names if n != a], index=0, key="ta_b")
     oa, ob = NAME_TO_ID[a], NAME_TO_ID[b]
