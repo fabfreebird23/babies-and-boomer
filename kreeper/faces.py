@@ -142,4 +142,40 @@ i.mf.mm-mf{ width:52px; height:52px; font-size:16px; }
   .kx .gw-s.fight .gw-ph{ bottom:auto; height:118px; max-width:none;
     -webkit-mask-image:linear-gradient(to top,transparent 0,#000 38%); mask-image:linear-gradient(to top,transparent 0,#000 38%); }
 }
+
+/* --- League > Managers: flip cards (app.render_managers + _MOTION_JS) --- */
+.kx.mcards{ display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:16px; margin-bottom:10px; }
+.kx .mcard{ perspective:900px; height:316px; cursor:pointer; outline:none; -webkit-tap-highlight-color:transparent; }
+.kx .mc-in{ position:relative; width:100%; height:100%; transform-style:preserve-3d; transition:transform .75s cubic-bezier(.3,1.3,.4,1); }
+.kx .mcard.on .mc-in{ transform:rotateY(180deg); }
+@media (hover:hover) and (pointer:fine){ .kx .mcard:hover:not(.on) .mc-in{ transform:rotateY(-12deg) rotateX(6deg); } }
+.kx .mc-f, .kx .mc-b{ position:absolute; inset:0; border-radius:14px; overflow:hidden; backface-visibility:hidden; -webkit-backface-visibility:hidden;
+  border:1px solid var(--line); background:var(--panel); box-shadow:0 6px 18px rgba(42,26,94,.08); }
+/* focus ring sits OUTSIDE the card (outline + offset), so it never covers a name */
+.kx .mcard:focus-visible .mc-f, .kx .mcard:focus-visible .mc-b{ outline:3px solid #c99700; outline-offset:3px; }
+.kx .mcard.me .mc-f, .kx .mcard.me .mc-b{ border-color:#ffce1f; box-shadow:0 0 0 2px #ffce1f, 0 6px 18px rgba(42,26,94,.12); }
+.kx .mc-ph{ height:76%; display:flex; align-items:center; justify-content:center; overflow:hidden; background:#f4efe4; }
+.kx .mcard.me .mc-ph{ background:#4b2d9f; }
+.kx .mc-ph img{ display:block; height:100%; width:auto; max-width:none; aspect-ratio:1 / 1; object-fit:cover !important; }
+.kx .mc-ini{ font-family:'Oswald',sans-serif; font-style:normal; font-weight:700; font-size:56px; color:#4b2d9f; }
+.kx .mc-rk{ position:absolute; z-index:1; top:8px; left:8px; font-family:'Oswald',sans-serif; font-style:normal; font-weight:700; font-size:13px;
+  color:#2a1a5e; background:#ffce1f; padding:2px 8px; border-radius:6px; }
+.kx .mc-ft{ padding:9px 12px; border-top:3px solid #ffce1f; min-width:0; }
+.kx .mc-ft b{ display:block; font-family:'Oswald',sans-serif; font-weight:600; font-size:17px; line-height:1.2; color:var(--ink);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.kx .mc-ft small{ display:block; font-size:11.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.kx .mc-b{ transform:rotateY(180deg); padding:13px 14px; display:flex; flex-direction:column; gap:6px; background:linear-gradient(160deg,#4b2d9f,#1c1238);
+  border-color:#2a1a5e; }
+.kx .mc-h{ flex:none; font-family:'Oswald',sans-serif; font-weight:600; font-size:17px; color:#fff; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.kx .mc-row{ flex:none; display:flex; justify-content:space-between; align-items:baseline; gap:8px; line-height:1.25; border-bottom:1px solid rgba(255,255,255,.14); padding-bottom:4px; min-width:0; }
+.kx .mc-row small, .kx .mc-row b{ margin:0; padding:0; line-height:1.25; } .kx .mc-row small{ flex:none; font-size:12px; color:#ddd4f7; } .kx .mc-row b{ font-family:'Anton',sans-serif; font-weight:400; font-size:16px; color:#ffce1f;
+  text-align:right; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.kx .mc-note{ margin-top:auto; font-size:11px; color:#cfc6e8; }
+@media (max-width:760px){
+  .kx.mcards{ grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; } .kx .mcard{ height:284px; }
+  .kx .mc-ph{ height:68%; } .kx .mc-ft{ padding:8px 10px; } .kx .mc-ft b{ font-size:15px; }
+  .kx .mc-b{ padding:10px; gap:4px; } .kx .mc-h{ font-size:14px; }
+  .kx .mc-row b{ font-size:13px; } .kx .mc-row small{ font-size:10.5px; }
+}
+@media (prefers-reduced-motion: reduce){ .kx .mc-in{ transition:none; } }
 </style>"""

@@ -3935,6 +3935,67 @@ def build_record_book():
     return seasons, agg
 
 
+def render_managers() -> None:
+    """The league as trading cards: the manager's print, rank, name and
+    record on the front; tap (or Enter/Space) to flip to this season, points
+    for, all-time, titles, the odds and head-to-head with you on the back.
+    Hover tilts the card on a pointer that can hover."""
+    st.markdown(theme.section_head('The <span class="g">Managers</span>', "tap a card to flip it", page=True),
+                unsafe_allow_html=True)
+    if _no_season_yet("The managers' cards"):
+        return
+    table = get_standings()
+    try:
+        _seasons, agg = build_record_book()
+    except Exception:  # noqa: BLE001
+        agg = {}
+    odds = get_title_odds()
+    teams, src = odds.get("teams") or {}, odds.get("source")
+    by_pf = {r["owner"]: i + 1 for i, r in enumerate(sorted(table, key=lambda r: -r["points_for"]))}
+    played = max((r["weeks_played"] for r in table), default=0)
+    reg = season.regular_season_weeks()
+    me = _me()
+    cards = []
+    for r in table:
+        o = r["owner"]
+        a = agg.get(o) or {}
+        ph = _face_uri(o, 200, "g" if o == me else "k")
+        front = f'<img src="{ph}" alt="">' if ph else f'<em class="mc-ini">{_initials(o)}</em>'
+        w_all, l_all = a.get("w", 0) + r["wins"], a.get("l", 0) + r["losses"]
+        titles, runner = a.get("titles", 0), a.get("runner", 0)
+        t = teams.get(o) or {}
+        if src == "bracket":
+            po = "in" if t.get("playoff_pct", 0) >= 99.5 else "out" if t.get("playoff_pct", 100) <= .5 else f'{t["playoff_pct"]:.0f}%'
+        else:
+            po = f'{t["playoff_pct"]:.0f}%' if "playoff_pct" in t else "&mdash;"
+        tp = t.get("title_pct")
+        rows = [("This season", f'{r["wins"]}&ndash;{r["losses"]}' + (f'&ndash;{r["ties"]}' if r.get("ties") else "")),
+                ("Points for", f'{r["points_for"]:,.0f} &middot; #{by_pf.get(o, "-")}'),
+                ("All-time", f'{w_all}&ndash;{l_all}'),
+                ("Titles", f'{titles}' + (f' &middot; {runner} runner-up' + ("s" if runner > 1 else "") if runner else "")),
+                ("Playoffs", po),
+                ("Title odds", ("&lt;1%" if 0 < tp < 1 else f"{tp:.0f}%") if tp is not None else "&mdash;")]
+        if me and o != me and played:
+            h = get_h2h(me, o, reg + 1)
+            if h["games"]:
+                rows.append(("vs you", f'{h["b"]}&ndash;{h["a"]}'))
+        seasons_in = a.get("seasons", 0) + 1
+        note = (f"{titles}-time champion" if titles > 1 else "a champion" if titles else
+                f"{seasons_in} season{'s' if seasons_in != 1 else ''} in the league")
+        cards.append(
+            f'<div class="mcard{" me" if o == me else ""}" tabindex="0" role="button" aria-pressed="false" '
+            f'aria-label="{_team_of(o)}: flip for the record">'
+            f'<div class="mc-in"><div class="mc-f"><em class="mc-rk">#{r["rank"]}</em><div class="mc-ph">{front}</div>'
+            f'<div class="mc-ft"><b>{_team_of(o)}</b><small>{_team_name(o) + " &middot; " if _team_name(o) else ""}'
+            f'{r["wins"]}&ndash;{r["losses"]}</small></div></div>'
+            f'<div class="mc-b"><b class="mc-h">{_team_of(o)}</b>'
+            + "".join(f'<div class="mc-row"><small>{k}</small><b>{v}</b></div>' for k, v in rows)
+            + f'<small class="mc-note">{note}</small></div></div></div>')
+    st.markdown('<div class="kx mcards">' + "".join(cards) + "</div>", unsafe_allow_html=True)
+    st.caption("All-time = every regular season on Sleeper, this one included (records count the weekly "
+               "median game, as Sleeper does). Odds come from the same playoff model as the Standings page.")
+
+
 def render_record_book() -> None:
     st.markdown('<h2 class="two-tone">League <span class="g">Record Book</span></h2>', unsafe_allow_html=True)
     seasons, agg = build_record_book()
@@ -6108,7 +6169,8 @@ INSEASON_GROUPS = [("week", "This Week"), ("trades", "Trades"), ("league", "Leag
 INSEASON_LEAVES = {
     "week": [("live", "Live"), ("matchup", "Matchup"), ("keepers", f"{SEASON + 1} Keepers")],
     "trades": [("recent", "Trades"), ("block", "Trade Block"), ("analyzer", "Trade Analyzer")],
-    "league": [("standings", "Standings"), ("playoffs", "Playoffs"), ("lottery", "Draft-Order Lottery")],
+    "league": [("standings", "Standings"), ("playoffs", "Playoffs"), ("managers", "Managers"),
+               ("lottery", "Draft-Order Lottery")],
     "history": [("record", "Record Book")],
 }
 # Pages that were folded into another one. Old links (shared in the group
@@ -6195,6 +6257,44 @@ def _me_popover_html() -> str:
 #   - the scrim closes them
 #   - any in-app link ("?p=...") gets the remembered team appended, so the
 #     choice survives every page change.
+_MOTION_JS = r"""
+(function(){
+  // 3D motion (ported from Kreeper): tilt + a gold shine on the covers, and
+  // the Managers page's flip cards. Installed once per page document.
+  if (document.__bbMotion) return;
+  document.__bbMotion = true;
+  var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var hover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  // the matchup and Game of the Week covers lean toward the pointer and a
+  // gold glint follows it across (pointers that hover only, never on touch)
+  var cur = null;
+  function reset(el){ if (!el) return; el.style.transform = ''; el.style.setProperty('--sx', '130%'); }
+  if (!still && hover) {
+    document.addEventListener('pointermove', function(e){
+      var el = e.target.closest && e.target.closest('.kx.gw, .kx.xb');
+      if (el !== cur) { reset(cur); cur = el; }
+      if (!el) return;
+      var r = el.getBoundingClientRect();
+      var x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
+      el.style.transform = 'perspective(1100px) rotateY(' + (x * 6).toFixed(2) + 'deg) rotateX(' + (-y * 4).toFixed(2) + 'deg)';
+      el.style.setProperty('--sx', (110 - (x + 0.5) * 90).toFixed(1) + '%');
+    }, {passive: true});
+    document.addEventListener('pointerleave', function(e){ if (!e.relatedTarget) { reset(cur); cur = null; } }, true);
+  }
+  // manager cards flip on tap / Enter / Space
+  function flip(c){ c.classList.toggle('on'); c.setAttribute('aria-pressed', c.classList.contains('on') ? 'true' : 'false'); }
+  document.addEventListener('click', function(e){
+    var c = e.target.closest && e.target.closest('.mcard');
+    if (c) flip(c);
+  });
+  document.addEventListener('keydown', function(e){
+    var c = e.target.closest && e.target.closest('.mcard');
+    if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); flip(c); }
+  });
+})();
+"""
+
+
 _NAV_HANDLER_JS = r"""
 (function(){
   if (document.__kreeperNav) return;
@@ -6288,6 +6388,7 @@ def render_bottom_bar() -> None:
         f"root.innerHTML = {json.dumps(bar_html)};"
         "doc.body.appendChild(root);"
         f"P.eval({json.dumps(_NAV_HANDLER_JS)});"
+        f"P.eval({json.dumps(_MOTION_JS)});"
         "})();</script>",
         height=0,
     )
@@ -6347,6 +6448,7 @@ elif page == "inseason":
      ("trades", "block"): render_trade_block,
      ("league", "standings"): lambda: _stack(render_standings, render_power, render_odds),
      ("league", "playoffs"): render_playoffs,
+     ("league", "managers"): render_managers,
      ("league", "lottery"): render_lottery,
      ("history", "record"): lambda: _stack(render_record_book, render_superlatives, render_keeper_hitrate),
      }[(g, t)]()
