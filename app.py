@@ -1388,18 +1388,22 @@ def _render_home_pre_season() -> None:
 
 
 def _team_of(owner: str) -> str:
-    """The manager's team name, falling back to their own name so a row never
-    renders blank for someone who never named a team."""
+    """How a team is labelled everywhere: the manager's real name (the league
+    goes by names, not team names). The team name is _team_name, used as the
+    small second line."""
+    return config.manager_name(owner)
+
+
+def _team_name(owner: str) -> str:
+    """The Sleeper team name, or "" for someone who never named a team."""
     m = MANAGERS.get(str(owner)) or {}
-    return m.get("team") or config.manager_name(owner)
+    return m.get("team") or ""
 
 
 def _two_cell(owner: str, win: bool = False) -> str:
-    """Two-line table cell: team name on top, the human under it. Used
-    everywhere on Home so a row identifies a team the way people actually
-    talk about it, without losing who's behind it."""
+    """Two-line table cell: the manager's name on top, their team name under it."""
     return (f'<td class="two{" w" if win else ""}"><b>{_team_of(owner)}</b>'
-            f'<span>{config.manager_name(owner)}</span></td>')
+            f'<span>{_team_name(owner)}</span></td>')
 
 
 @st.cache_data(ttl=900, show_spinner=False)
@@ -1594,7 +1598,7 @@ def _slot_chip(pos: str, slot: str = "") -> str:
 
 def _two_div(owner: str, win: bool = False) -> str:
     return (f'<div class="two{" w" if win else ""}"><b>{_team_of(owner)}</b>'
-            f'<span>{config.manager_name(owner)}</span></div>')
+            f'<span>{_team_name(owner)}</span></div>')
 
 
 _THUMB = "https://sleepercdn.com/content/nfl/players/thumb/{}.jpg"
@@ -1735,7 +1739,7 @@ def _picker_html(compact: bool = False) -> str:
     cards = "".join(
         f'<a class="tp{" on" if o == me else ""}" '
         f'href="{_href_with(me=o, p="home" if page == "pick" else None)}" target="_self">'
-        f'<b>{m.get("team") or m["name"]}</b><em>{m["name"]}</em></a>'
+        f'<b>{m["name"]}</b><em>{m.get("team") or ""}</em></a>'
         for o, m in MANAGERS.items())
     blurb = ("It decides whose matchup and lineup lead Home and the This Week pages. "
              "Asked once, remembered on this device; switch any time from the masthead. "
@@ -4479,7 +4483,7 @@ def _me_popover_html() -> str:
     me = _me()
     items = "".join(
         f'<a class="bb-pop-item{" leaf-active" if o == me else ""}" href="{_href_with(me=o)}" target="_self">'
-        f'<span class="lbl">{m.get("team") or m["name"]}</span><span class="sub">{m["name"]}</span></a>'
+        f'<span class="lbl">{m["name"]}</span><span class="sub">{m.get("team") or ""}</span></a>'
         for o, m in MANAGERS.items())
     return ('<div class="bb-pop bb-pop-me" id="bb-pop-me"><div class="bb-pop-head">'
             '<span class="bb-pop-title">Whose phone is this?</span></div>' + items + "</div>")
