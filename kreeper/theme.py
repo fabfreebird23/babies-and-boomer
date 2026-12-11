@@ -819,9 +819,20 @@ tr.playoff-cut td{ border-bottom:2px solid var(--accent) !important; }
 [data-testid="stMarkdownContainer"] .mh-right span.mechip.mechip,
 [data-testid="stMarkdownContainer"] .mh-right .mh-meta.mh-meta{ color:#fff !important; }
 .lockline b{ color:var(--purple) !important; }
-/* the wordmark on the purple band: gold script, purple outline */
-.masthead .neon-logo{ color:var(--gold) !important; -webkit-text-stroke:1.5px var(--purple-d);
-  text-shadow:0 2px 10px rgba(0,0,0,.25); font-size:28px; }
+/* the wordmark on the purple band: gold script on a solid offset purple-dark
+   drop. No -webkit-text-stroke: Pacifico's glyphs are built from overlapping
+   contours, and a stroke traces every one of them, so it drew dark seams
+   through the letters (the "stitched", muddy look) and ate into the thin gold
+   fill. A stacked, unblurred text-shadow follows the glyph silhouette only. */
+.masthead .neon-logo{ color:var(--gold) !important; -webkit-text-stroke:0 !important;
+  -webkit-text-fill-color:var(--gold) !important;
+  text-shadow:1px 1px 0 var(--purple-d), 2px 2px 0 var(--purple-d), 2.5px 2.5px 0 var(--purple-d) !important;
+  font-size:30px !important; letter-spacing:.3px !important; text-transform:none !important; }
+/* the wordmark is the link home: Pacifico's tall ascenders overflow a
+   line-height:1 box, so the default focus ring sliced through the letters.
+   Size the link to the glyphs and give it a gold keyboard-only ring. */
+.mh-home{ display:inline-block; padding:2px 4px; margin:-2px -4px; border-radius:6px; outline:none; }
+.mh-home:focus-visible{ outline:2px solid var(--gold); outline-offset:3px; }
 .masthead .status-line{ margin:0; color:#fff; }
 .masthead .status-line .muted{ color:rgba(255,255,255,.75); }
 .masthead .status-line .dot{ background:var(--gold); }
@@ -840,7 +851,8 @@ tr.playoff-cut td{ border-bottom:2px solid var(--accent) !important; }
     padding-left:var(--block-pad) !important; padding-right:var(--block-pad) !important; padding-top:2.5rem !important; }
   .masthead{ padding-top:10px; padding-bottom:10px; margin-bottom:16px; flex-wrap:nowrap; gap:10px; }
   .mh-home{ min-width:0; display:inline-flex; flex:0 0 auto; }
-  .masthead .neon-logo{ font-size:21px !important; }
+  .masthead .neon-logo{ font-size:22px !important;
+    text-shadow:1px 1px 0 var(--purple-d), 2px 2px 0 var(--purple-d) !important; }
   .mh-meta{ font-size:9px; letter-spacing:1.2px; flex:0 0 auto; }
   .masthead .status-line{ font-size:10px; }
 }
