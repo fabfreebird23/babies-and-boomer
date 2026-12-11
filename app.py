@@ -4871,11 +4871,35 @@ def render_live_draft() -> None:
     st.fragment(run_every=(5 if auto else None))(_live_draft_body)()
 
 
+def render_adp_freshness() -> None:
+    """When the consensus was last pulled and how each source fared, so a
+    stale or half-failed refresh is visible on the page it affects."""
+    if not ADP_META:
+        st.warning("No ADP pulled yet. Run `python scripts/refresh_adp.py`.")
+        return
+    upd = ADP_META.get("updated_utc") or ""
+    try:
+        upd = dt.datetime.strptime(upd, "%Y-%m-%dT%H:%M:%SZ").strftime("%b %-d, %Y · %H:%M UTC")
+    except ValueError:
+        upd = upd or "—"
+    status = ADP_META.get("status") or {}
+    bad = [k for k, v in status.items() if not (str(v).startswith("ok") or str(v) == "disabled")]
+    st.caption(f"Updated {upd} · {len(ADP_META.get('sources', []))} sources"
+               + (f" · {len(bad)} feed{'s' if len(bad) != 1 else ''} failed on the last pull" if bad else ""))
+    if status:
+        with st.expander("Source status"):
+            for k, v in status.items():
+                v = str(v)
+                tag = "OK" if v.startswith("ok") else "OFF" if v == "disabled" else "FAILED"
+                st.write(f"{tag} · **{k}** — {v}")
+
+
 def render_adp() -> None:
     st.markdown(f'<h2 class="two-tone">{SEASON} Consensus <span class="g">ADP</span></h2>', unsafe_allow_html=True)
     st.caption("One consensus number per player, averaged across all sources: "
                + ", ".join(ADP_META.get("sources", [])) + ". The **Move** column shows each "
                "player's consensus-rank change over the selected window (up = drafted earlier).")
+    render_adp_freshness()
     if ADP_DF.empty:
         st.info("No ADP data yet. Run `python scripts/refresh_adp.py`.")
         return
