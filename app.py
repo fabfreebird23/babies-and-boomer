@@ -58,6 +58,7 @@ from kreeper import (config, nextyear, draftboard, engine, gameday, history, liv
                      playoffs, playoffs_view, stakes,
                      sleeper, storage, theme)
 from kreeper import tradeblock
+from kreeper import faces
 from kreeper.adp import consensus as adp_consensus
 from kreeper.names import normalize_name
 
@@ -2145,24 +2146,23 @@ def _initials(owner: str) -> str:
 
 @st.cache_data(show_spinner=False)
 def _mgr_photo(owner, tone: str = "") -> str | None:
-    """A manager's photo as a data URI, from assets/managers/<sleeper id>.webp
-    (or .jpg); `tone` picks a variant file (<id>_<tone>.webp) for later cover
-    work. None when there's no photo. Today's files are small circle crops,
-    so they're only ever shown as circles of 64px or less."""
-    import base64
-    from pathlib import Path
-    d = Path(__file__).parent / "assets" / "managers"
-    stem = f"{owner}{'_' + tone if tone else ''}"
-    for ext, mime in (("webp", "image/webp"), ("jpg", "image/jpeg")):
-        f = d / f"{stem}.{ext}"
-        if f.exists():
-            return f"data:{mime};base64," + base64.b64encode(f.read_bytes()).decode()
-    return None
+    """A manager's photo file as a data URI: natural colour (tone "") or one
+    of the printed treatments (faces.LOOKS). None when there's no file.
+    Pages ask by drawn size through _face_uri, not by tone."""
+    return faces.data_uri(owner, tone)
+
+
+def _face_uri(owner, px: float, look: str = "k") -> str | None:
+    """THE size rule (kreeper/faces.py): natural colour for a face drawn up
+    to faces.NATURAL_MAX px, the halftone print `look` (g you, p them,
+    k neutral) above that."""
+    return _mgr_photo(str(owner), faces.look_for(px, look)) if owner else None
 
 
 def _mgr_face(owner, cls: str = "") -> str:
-    """The manager's circle: their photo, or their initials until one exists."""
-    src = _mgr_photo(str(owner)) if owner else None
+    """The manager's circle (64px or less, so natural colour): their photo,
+    or their initials until one exists."""
+    src = _face_uri(owner, faces.NATURAL_MAX)
     inner = f'<img src="{src}" alt="">' if src else _initials(owner) if owner else "?"
     return f'<i class="mf{" " + cls if cls else ""}{"" if src else " ini"}">{inner}</i>'
 
