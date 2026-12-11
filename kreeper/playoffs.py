@@ -79,10 +79,17 @@ def fixtures(league_id: str, first: int, last: int) -> Dict[int, List[Tuple[str,
 
 
 def team_strength(league_id: str, season: int, week: int, slots: List[str],
-                  last: Optional[int] = None) -> dict:
-    """{owner: {mean, sd, wins, losses, pf, games, weekly}} — see the module
-    note. `weekly` is {week: (mean, sd)} for `week`..`last`; `mean`/`sd` are
-    their average (what the playoff bracket plays on)."""
+                  last: Optional[int] = None, median: Optional[bool] = None) -> dict:
+    """{owner: {mean, sd, wins, losses, pf, games, weeks, weekly}} — see the
+    module note. `weekly` is {week: (mean, sd)} for `week`..`last`; `mean`/`sd`
+    are their average (what the playoff bracket plays on).
+
+    `games` is the record's game count. In a league that plays the median
+    game (`median`, default: the league's setting) Sleeper counts two results
+    a week (13 weeks = 26 games), so the scoring average (`actual`) divides
+    points for by `weeks` played, never by `games`."""
+    if median is None:
+        median = _settings(league_id)["median"]
     players = sleeper.get_players() or {}
     pos_of = {str(k): (v.get("position") or "") for k, v in players.items()}
     projs = {}
@@ -103,14 +110,15 @@ def team_strength(league_id: str, season: int, week: int, slots: List[str],
         wins, losses, ties = int(se.get("wins") or 0), int(se.get("losses") or 0), int(se.get("ties") or 0)
         pf = float(se.get("fpts") or 0) + float(se.get("fpts_decimal") or 0) / 100
         games = wins + losses + ties
-        actual = pf / games if games else None
+        weeks = games // 2 if median else games
+        actual = pf / weeks if weeks else None
 
         def blend(pj):
             lineup = gameday.optimal_lineup(r.get("players") or [], slots, pj, pos_of) if pj else []
             pm = sum(float(pj.get(p, 0) or 0) for _s, p in lineup if p)
             var = sum(gameday.player_sd(pos_of.get(p, ""), float(pj.get(p, 0) or 0)) ** 2
                       for _s, p in lineup if p)
-            mean = 0.6 * pm + 0.4 * actual if pm and actual and games >= 2 else pm or actual or 100.0
+            mean = 0.6 * pm + 0.4 * actual if pm and actual and weeks >= 2 else pm or actual or 100.0
             return pm, mean, math.sqrt(var) if var else 22.0
 
         weekly, pm = {}, 0.0
@@ -125,7 +133,7 @@ def team_strength(league_id: str, season: int, week: int, slots: List[str],
         mean = sum(m for m, _ in weekly.values()) / len(weekly)
         sd = math.sqrt(sum(s * s for _, s in weekly.values()) / len(weekly))
         out[owner] = {"mean": mean, "sd": sd, "wins": wins,
-                      "losses": losses, "ties": ties, "pf": pf, "games": games,
+                      "losses": losses, "ties": ties, "pf": pf, "games": games, "weeks": weeks,
                       "proj": pm, "actual": actual, "weekly": weekly}
     return out
 

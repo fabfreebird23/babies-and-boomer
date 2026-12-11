@@ -88,7 +88,7 @@ def _apply_records(teams: dict, recs: Dict[str, dict]) -> dict:
         r = recs.get(o) or {"wins": 0, "losses": 0, "ties": 0, "pf": 0.0, "games": 0}
         old_actual = t.get("actual")
         actual = r["pf"] / r["games"] if r["games"] else None
-        if old_actual and actual and t.get("games", 0) >= 2 and r["games"] >= 2:
+        if old_actual and actual and t.get("weeks", t.get("games", 0)) >= 2 and r["games"] >= 2:
             # team_strength blends 60% projection + 40% actual; swap the actual
             shift = 0.4 * (actual - old_actual)
             t["weekly"] = {wk: (m + shift, sd) for wk, (m, sd) in t.get("weekly", {}).items()}
@@ -167,11 +167,8 @@ def week_stakes(league_id: str, season: int, week: int, n_sims: int = 20000,
     teams = playoffs.team_strength(league_id, season, week, s["slots"], last=s["last_regular"])
     if replay:
         teams = _apply_records(teams, records_before(league_id, week, s["median"]))
-    elif s["median"]:
-        # Sleeper's roster totals count the median as a second game each week
-        # (13 weeks = 26 games), so team_strength's points-per-game is half a
-        # real week's score. Re-blend on the weekly average.
-        teams = _apply_records(teams, {o: {**t, "games": t.get("games", 0) // 2} for o, t in teams.items()})
+    # (team_strength's scoring average already divides by weeks played, not
+    # Sleeper's median-doubled game count, so no re-blend is needed here)
     fx = playoffs.fixtures(league_id, week, s["last_regular"])
     slate = fx.get(week) or []
     n_po = min(s["playoff_teams"], len(teams))

@@ -107,20 +107,21 @@ def test_week_stakes_ranks_every_game_and_stops_after_the_regular_season():
     assert late["games"] == []
 
 
-def test_median_league_reblends_on_the_weekly_average():
+def test_median_league_takes_team_strength_as_is():
+    # team_strength already averages points for over weeks played (not
+    # Sleeper's median-doubled game count), so the stakes sim must not
+    # re-blend it a second time
     teams, fx, settings = _fake_league()
     settings["median"] = True
     for t in teams.values():
-        # Sleeper's roster totals count 8 weeks of median games as 16 games
-        t.update(wins=8, losses=8, games=16, actual=50.0)
+        t.update(wins=8, losses=8, games=16, weeks=8, actual=100.0)
     before = {o: t["mean"] for o, t in teams.items()}
     with patch.object(stakes.playoffs, "_settings", return_value=settings), \
          patch.object(stakes.playoffs, "team_strength", return_value=teams), \
          patch.object(stakes.playoffs, "fixtures", return_value=fx):
         stakes.week_stakes("L", 2026, 11, n_sims=50)
     for o, t in teams.items():
-        assert t["actual"] == 100.0 and t["games"] == 8
-        assert abs(t["mean"] - (before[o] + 0.4 * 50)) < 1e-9
+        assert t["actual"] == 100.0 and t["mean"] == before[o]
 
 
 def test_records_before_replays_the_results():
