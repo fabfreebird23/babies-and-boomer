@@ -25,3 +25,6 @@ data/cache/
 
 # FantasyCalc next-year values (nextyear.py), refetched every 12h
 data/nextyear_fc_*.json
+
+# trade block (storage.mutate_block local fallback)
+data/trade_block.json

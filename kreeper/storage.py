@@ -316,3 +316,107 @@ def prior_rookie_seasons(
             if str(s.get("player_id")) == str(player_id) and s.get("is_rookie_keeper"):
                 out.append(yr)
     return out
+
+
+# ----------------------------------------------------------------- trade block
+# One league-wide file (not per season): listings close themselves, and old
+# ones are harmless history. Same read path as live_draft.py — REST API first
+# through a short process-wide cache, raw CDN only when the API is rate
+# limited, last good read on any error — and a read-modify-write that re-reads
+# and re-applies the change on a sha conflict, so two managers posting at
+# once both land.
+_BLOCK_PATH = "data/trade_block.json"
+_BLOCK_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_BLOCK_TTL = 8  # seconds
+
+
+def _block_local_path() -> Path:
+    base = Path(os.environ.get("KREEPER_DATA", config.DATA_DIR))
+    base.mkdir(parents=True, exist_ok=True)
+    return base / "trade_block.json"
+
+
+def _gh_get_block() -> Tuple[Dict[str, Any], Optional[str]]:
+    tok, repo, branch = _gh_config()
+    r = requests.get(f"{_API}/repos/{repo}/contents/{_BLOCK_PATH}",
+                     headers=_headers(tok), params={"ref": branch}, timeout=15)
+    if r.status_code == 404:
+        return {}, None
+    if r.status_code in (403, 429):
+        raw = _raw_get(repo, branch, _BLOCK_PATH)
+        if raw is None:
+            return {}, None
+        text = raw.decode()
+        return (json.loads(text) if text.strip() else {}), _blob_sha(raw)
+    r.raise_for_status()
+    j = r.json()
+    content = base64.b64decode(j["content"]).decode()
+    return (json.loads(content) if content.strip() else {}), j["sha"]
+
+
+def _block_norm(data: Any) -> Dict[str, Any]:
+    data = data if isinstance(data, dict) else {}
+    data.setdefault("listings", [])
+    return data
+
+
+def load_block() -> Dict[str, Any]:
+    """{"listings": [...]} — see kreeper/tradeblock.py. Returns a private
+    copy (callers mutate it). On GitHub a transient failure serves the last
+    good read; with no good read yet it raises, so the page can say the
+    block is unreachable instead of showing an empty board."""
+    import copy
+    if _gh_config() is not None:
+        now = time.time()
+        c = _BLOCK_CACHE.get("block")
+        if c and now - c[0] < _BLOCK_TTL:
+            return copy.deepcopy(c[1])
+        try:
+            data, _ = _gh_get_block()
+            data = _block_norm(data)
+            _BLOCK_CACHE["block"] = (now, data)
+            return copy.deepcopy(data)
+        except Exception:  # noqa: BLE001
+            if c:
+                return copy.deepcopy(c[1])
+            raise
+    p = _block_local_path()
+    if not p.exists():
+        return _block_norm({})
+    with _LOCK:
+        return _block_norm(json.loads(p.read_text() or "{}"))
+
+
+def mutate_block(fn) -> Dict[str, Any]:
+    """Apply `fn(blob) -> blob` and save; returns the saved blob. On GitHub
+    the blob is re-read (never from the cache) and `fn` re-applied on every
+    retry. Raises when the save can't land — callers show that, so a manager
+    never thinks an offer went through when it didn't."""
+    import copy
+    if _gh_config() is not None:
+        tok, repo, branch = _gh_config()
+        _ensure_branch(repo, branch, tok)
+        for _ in range(4):
+            data, sha = _gh_get_block()
+            data = _block_norm(fn(_block_norm(data)))
+            body = {"message": "trade block",
+                    "content": base64.b64encode(json.dumps(data, indent=2).encode()).decode(),
+                    "branch": branch}
+            if sha:
+                body["sha"] = sha
+            r = requests.put(f"{_API}/repos/{repo}/contents/{_BLOCK_PATH}",
+                             headers=_headers(tok), json=body, timeout=20)
+            if r.status_code in (200, 201):
+                _BLOCK_CACHE["block"] = (time.time(), copy.deepcopy(data))  # write-through
+                return data
+            if r.status_code not in (409, 422):  # 409/422 = stale sha: re-read and retry
+                r.raise_for_status()
+        raise RuntimeError("the trade block was busy (another save kept landing first)")
+    p = _block_local_path()
+    with _LOCK:
+        data = _block_norm(json.loads(p.read_text() or "{}") if p.exists() else {})
+        data = _block_norm(fn(data))
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=2))
+        tmp.replace(p)
+    return data
