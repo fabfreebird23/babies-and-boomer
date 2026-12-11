@@ -177,5 +177,61 @@ i.mf.mm-mf{ width:52px; height:52px; font-size:16px; }
   .kx .mc-b{ padding:10px; gap:4px; } .kx .mc-h{ font-size:14px; }
   .kx .mc-row b{ font-size:13px; } .kx .mc-row small{ font-size:10.5px; }
 }
-@media (prefers-reduced-motion: reduce){ .kx .mc-in{ transition:none; } }
+
+/* --- 3D motion (Kreeper 699af74 + e09dc7a, in purple and gold) --- */
+/* 1. fight-night entrance: app._intro adds .in once per page load (never on
+   a rerun or Live's 30-second refresh): the halves fly in, VS spins in, the
+   numbers rise, one impact shake */
+.kx.gw.in .gw-s.l, .kx.xb.in .xb-s.me{ animation:bb-inL .9s cubic-bezier(.2,.9,.2,1) both; }
+.kx.gw.in .gw-s.r, .kx.xb.in .xb-s.op{ animation:bb-inR .9s cubic-bezier(.2,.9,.2,1) both; }
+[data-testid="stMarkdownContainer"] .kx.gw.in .gw-vs, [data-testid="stMarkdownContainer"] .kx.xb.in span.xb-vs{ animation:bb-vs 1s .5s cubic-bezier(.3,1.6,.4,1) backwards; }
+.kx.gw.in .gw-m b, .kx.gw.in .gw-m em, .kx.xb.in .xb-m b, .kx.xb.in .xb-m em{ animation:bb-up .6s .9s ease-out both; }
+.kx.gw.in, .kx.xb.in{ animation:bb-shake .35s 1s ease-out; }
+@keyframes bb-inL{ from{ transform:perspective(900px) translateX(-55%) translateZ(-260px) rotateY(32deg); opacity:0; } to{ transform:none; opacity:1; } }
+@keyframes bb-inR{ from{ transform:perspective(900px) translateX(55%) translateZ(-260px) rotateY(-32deg); opacity:0; } to{ transform:none; opacity:1; } }
+@keyframes bb-vs{ 0%{ transform:perspective(400px) scale(3) rotateY(540deg) skewX(-10deg); opacity:0; } 70%{ opacity:1; }
+  100%{ transform:perspective(400px) scale(1) rotateY(0) skewX(-10deg); } }
+@keyframes bb-up{ from{ transform:translateY(14px); opacity:0; } to{ transform:none; opacity:1; } }
+@keyframes bb-shake{ 0%,100%{ translate:0; } 25%{ translate:-5px 0; } 50%{ translate:4px 0; } 75%{ translate:-2px 0; } }
+/* 2. tilt + a gold shine that follows the pointer (app._MOTION_JS sets the
+   transform and --sx); the covers clip their halves already */
+.kx.gw, .kx.xb{ position:relative; transition:transform .15s ease-out; }
+.kx.gw::after, .kx.xb::after{ content:""; position:absolute; inset:0; z-index:4; pointer-events:none; mix-blend-mode:screen; border-radius:inherit;
+  background:linear-gradient(105deg,transparent 35%,rgba(255,226,120,.22) 48%,transparent 60%); background-size:250% 100%;
+  background-position:var(--sx,130%) 0; transition:background-position .15s ease-out; }
+/* 3. split-flap scores on Live (app._flap): only the digits that changed
+   flip, with a fading +N.N; purple tiles only on YOUR half of your card */
+[data-testid="stMarkdownContainer"] .kx .mm .mm-s .fl{ display:inline-flex !important; gap:.05em; vertical-align:top; font-size:inherit !important;
+  letter-spacing:0 !important; color:inherit !important; text-transform:none !important; overflow:visible !important; }
+[data-testid="stMarkdownContainer"] .kx .mm .mm-s .fl span{ display:block !important; font-size:inherit !important; letter-spacing:0 !important;
+  color:inherit !important; text-transform:none !important; white-space:nowrap; font-weight:inherit; }
+[data-testid="stMarkdownContainer"] .kx .mm .mm-s .fl span.fd{ position:relative; display:inline-block !important; width:.6em; height:1.08em;
+  line-height:1.08em; text-align:center; overflow:visible !important; perspective:3em; }
+[data-testid="stMarkdownContainer"] .kx .mm .mm-s .fl span.fd.pt{ width:.26em; }
+.kx .mm .fd.s{ background:#140c2e linear-gradient(transparent calc(50% - .5px),#05020f calc(50% - .5px),#05020f calc(50% + .5px),transparent calc(50% + .5px));
+  border-radius:.08em; }
+.kx .mm .fd.pt.s{ background:none; }
+[data-testid="stMarkdownContainer"] .kx .mm .mm-s .fd > span{ position:absolute !important; left:0; right:0; height:50%; overflow:hidden !important; background:#140c2e; }
+[data-testid="stMarkdownContainer"] .kx .mm .mm-s .fd > span > span{ position:absolute; left:0; right:0; height:1.08em; }
+[data-testid="stMarkdownContainer"] .kx .mm .mm-s .fd .t, [data-testid="stMarkdownContainer"] .kx .mm .mm-s .fd .ft{ top:0; border-radius:.08em .08em 0 0; }
+[data-testid="stMarkdownContainer"] .kx .mm .mm-s .fd .t > span, [data-testid="stMarkdownContainer"] .kx .mm .mm-s .fd .ft > span{ top:0; }
+[data-testid="stMarkdownContainer"] .kx .mm .mm-s .fd .b, [data-testid="stMarkdownContainer"] .kx .mm .mm-s .fd .fb{ bottom:0; border-radius:0 0 .08em .08em; }
+[data-testid="stMarkdownContainer"] .kx .mm .mm-s .fd .b > span, [data-testid="stMarkdownContainer"] .kx .mm .mm-s .fd .fb > span{ bottom:0; }
+[data-testid="stMarkdownContainer"] .kx .mm .mm-s .fd .t{ border-bottom:1px solid #05020f; }
+[data-testid="stMarkdownContainer"] .kx .mm .mm-s .fd .ft{ z-index:2; transform-origin:bottom; backface-visibility:hidden; animation:bb-ft .3s ease-in forwards; }
+[data-testid="stMarkdownContainer"] .kx .mm .mm-s .fd .fb{ z-index:2; transform-origin:top; transform:rotateX(90deg); animation:bb-fb .3s .3s ease-out forwards; }
+@keyframes bb-ft{ to{ transform:rotateX(-90deg); } } @keyframes bb-fb{ to{ transform:rotateX(0); } }
+.kx .mm.me .mm-s.a .fd.s, [data-testid="stMarkdownContainer"] .kx .mm.me .mm-s.a .fd > span{ background-color:#2f1c78; }
+.kx .mm.me .mm-s.a .fd.pt.s{ background:none; }
+[data-testid="stMarkdownContainer"] .kx .mm.me .mm-s.a .fl span{ color:#fff !important; }
+.kx .mm .fl-d{ display:inline-block; vertical-align:top; margin-left:6px; font-family:Inter,sans-serif; font-style:normal; font-size:12px; font-weight:700;
+  color:#2a1a5e; background:#8ff0bf; border-radius:99px; padding:2px 7px; animation:bb-gain 2.4s ease-out both; }
+@keyframes bb-gain{ 0%{ opacity:0; transform:translateY(6px); } 15%,70%{ opacity:1; transform:none; } 100%{ opacity:0; } }
+@media (prefers-reduced-motion: reduce){
+  .kx .mc-in{ transition:none; }
+  .kx.gw.in *, .kx.xb.in *, .kx.gw.in, .kx.xb.in, .kx .fd .ft, .kx .fd .fb, .kx .fl-d{ animation:none !important; }
+  [data-testid="stMarkdownContainer"] .kx .mm .mm-s .fd .ft{ display:none !important; }
+  [data-testid="stMarkdownContainer"] .kx .mm .mm-s .fd .fb{ transform:none !important; }
+  .kx.gw, .kx.xb, .kx.gw::after, .kx.xb::after{ transition:none; }
+}
 </style>"""

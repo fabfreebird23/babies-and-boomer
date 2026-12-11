@@ -2421,6 +2421,24 @@ def _hero_html(a: str, b: str, *, pill: str, big_a: float, big_b: float, kicker:
         f'<div class="kx xb-tiles">{tiles}</div>')
 
 
+def _flap(new: float, old) -> str:
+    """A score as split-flap digits: the ones that changed since `old` (the
+    last value this session showed) flip over like a stadium board."""
+    ns = f"{new:.1f}"
+    os_ = f"{old:.1f}" if isinstance(old, (int, float)) else ns
+    os_ = os_.rjust(len(ns))[-len(ns):]
+    out = []
+    for c, o in zip(ns, os_):
+        cls = "fd pt" if c == "." else "fd"
+        if c == o:
+            out.append(f'<span class="{cls} s">{c}</span>')
+        else:
+            o = o.strip() or "&nbsp;"
+            out.append(f'<span class="{cls}"><span class="h t"><span>{c}</span></span><span class="h b"><span>{o}</span></span>'
+                       f'<span class="ft"><span>{o}</span></span><span class="fb"><span>{c}</span></span></span>')
+    return '<span class="fl">' + "".join(out) + '</span>'
+
+
 def _intro(key: str) -> str:
     """" in" the first time `key` renders this session, so an entrance plays
     once per page load (every nav link is a full load) and not again on a
@@ -3241,8 +3259,13 @@ def render_live() -> None:
                 r = _rec_of(side["owner"])
                 img = (_mgr_face(side["owner"], "mm-mf") if _face_uri(side["owner"], 52)
                        else _ph_img(_top_pid(ctx, side), "mm-f"))
+                last = st.session_state.setdefault("_flaps", {})
+                old = last.get((cur, side["owner"]))
+                last[(cur, side["owner"])] = o["points"]
+                gain = (f'<em class="fl-d">+{o["points"] - old:.1f}</em>'
+                        if isinstance(old, (int, float)) and o["points"] - old >= 0.05 else "")
                 txt = (f'<div><span>{_team_of(side["owner"])}{" <em class=mrec>&middot; " + r + "</em>" if r else ""}</span>'
-                       f'<b>{o["points"]:.1f}</b><i>proj {o["final"]:.0f} &middot; {o["left"]} to play</i></div>')
+                       f'<b class="flb">{_flap(o["points"], old)}{gain}</b><i>proj {o["final"]:.0f} &middot; {o["left"]} to play</i></div>')
                 return f'<div class="mm-s {cls}">' + (img + txt if cls == "a" else txt + img) + '</div>'
             cards.append(
                 f'<div class="mm{" me" if mine else ""}">{half(sa, a, "a")}'
