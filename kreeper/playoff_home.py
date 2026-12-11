@@ -85,7 +85,18 @@ def week_plan(fmt: dict) -> List[dict]:
             bits.append("three-way")
         if w == int(h["final_week"]):
             bits.append("chase final")
-        out.append({"week": w, "label": " · ".join(bits)})
+        short = []
+        if w in c["semi_weeks"]:
+            short.append("semis")
+        if w in c["title_weeks"]:
+            short.append(f"title wk {c['title_weeks'].index(w) + 1}")
+        if w in h["round1_weeks"]:
+            short.append(f"R1 wk {h['round1_weeks'].index(w) + 1}")
+        if w == int(h["three_way_week"]):
+            short.append("3-way")
+        if w == int(h["final_week"]):
+            short.append("final")
+        out.append({"week": w, "label": " · ".join(bits), "short": " · ".join(short)})
     return out
 
 

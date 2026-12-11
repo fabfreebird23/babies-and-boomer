@@ -1440,6 +1440,12 @@ def _po_rec(state, owner) -> str:
     return f'{r.get("wins", 0)}&ndash;{r.get("losses", 0)}{t}'
 
 
+def _po_sub(state, owner) -> str:
+    """Small second line: team name (if any) · record."""
+    tn = _team_name(owner)
+    return (f"{tn} &middot; " if tn else "") + _po_rec(state, owner)
+
+
 def _po_balls(rng) -> str:
     if not rng:
         return ""
@@ -1517,7 +1523,7 @@ def _po_row(state, g, side, me) -> str:
     pct_html = ("" if pct == "" or g["state"] == "final"
                 else f'<em>{pct:.0f}%</em>' if 1 <= pct <= 99 or pct in (0, 100) else f'<em>{"&lt;1" if pct < 1 else "&gt;99"}%</em>')
     proj = g["proj_" + side]
-    sub = f'{_team_of(o)} &middot; {_po_rec(state, o)}'
+    sub = _po_sub(state, o)
     return (f'<div class="por{" me" if o == me else ""}{" won" if win else " lost" if win is False else ""}">'
             f'{_po_face(o)}<div class="pn"><b><i>{s}</i>{config.manager_name(o)}{" (you)" if o == me else ""}</b>'
             f'<small>{sub}</small></div><div class="plg">{legs}</div>'
@@ -1538,7 +1544,7 @@ def _po_three_rows(state, g, me) -> str:
         cell = _po_leg_cell(l)
         rows.append(f'<div class="por{" me" if o == me else ""}">{_po_face(o)}<div class="pn"><b>'
                     f'<i>{state["seed_of"].get(o, "")}</i>{config.manager_name(o)}{" (you)" if o == me else ""}</b>'
-                    f'<small>{_team_of(o)} &middot; {_po_rec(state, o)}</small></div><div class="plg">{cell}</div>'
+                    f'<small>{_po_sub(state, o)}</small></div><div class="plg">{cell}</div>'
                     f'<div class="ptot"><strong>{(l["pts"] or 0):.1f}</strong><small>'
                     f'{"final" if l["state"] == "final" else "proj " + format(l["proj"], ".0f")}</small></div>{tag}</div>')
     return "".join(rows)
@@ -1606,7 +1612,7 @@ def _po_my_card(state, me) -> str:
             for l in g["legs"])
         return (f'<div class="pmy-s{" me" if o == me else ""}">{_po_face(o, "big")}'
                 f'<div class="pmy-n"><i>{state["seed_of"].get(o, "")}</i>{_po_short(o).upper()}{" &middot; YOU" if o == me else ""}</div>'
-                f'<small>{_team_of(o)} &middot; {_po_rec(state, o)}</small>'
+                f'<small>{_po_sub(state, o)}</small>'
                 f'<div class="pmy-t">{g["tot_" + sd]:.1f}</div><small class="lg">{legs}</small></div>')
     n = len(g["weeks"])
     if g["state"] == "final":
@@ -1797,6 +1803,8 @@ _PO_CSS = """<style>
 .poh-t span{font:500 12px var(--font-body);color:var(--muted)}
 .poh-t.tbd b{color:var(--muted)}
 @media (max-width:760px){
+ iframe[srcdoc*="bb-playoff-grid"]{height:600px !important}
+ [data-testid="stElementContainer"]:has(> iframe[srcdoc*="bb-playoff-grid"]){max-height:600px;overflow:hidden}
  .pmy-g{grid-template-columns:minmax(0,1fr) 92px minmax(0,1fr);padding:12px 6px 8px}
  .pmy-s .pof.big{width:64px;height:64px}.pmy-n{font-size:17px}.pmy-t{font-size:32px}.pmy-m b{font-size:28px}
  .pmy-s small{font-size:11px}
@@ -1829,7 +1837,7 @@ def _render_playoff_home() -> bool:
     except Exception:  # noqa: BLE001 — never take Home down
         return False
     if hero:
-        components.html(hero, height=620)
+        components.html(hero, height=660)
     st.markdown(_PO_CSS, unsafe_allow_html=True)
     if me:
         st.markdown(my, unsafe_allow_html=True)
@@ -1862,9 +1870,142 @@ def _render_playoff_home() -> bool:
     return True
 
 
+def _po_plain(html: str) -> str:
+    return re.sub(r"<[^>]+>", "", html or "").replace("&middot;", "·").replace("&ndash;", "–").replace("&amp;", "&")
+
+
+def _po_hero_data(state, me) -> dict:
+    """Everything the Grid template draws, keyed by seed (__DATA__)."""
+    from kreeper import playoff_home
+    seeds, so, G0 = state["seeds"], state["seed_of"], state["games"]
+    fmt, W = state["fmt"], state["weights"]
+    h = state["honors"]
+    done = (h["champion"] is not None, h["chase_winner"] is not None)
+    S = {}
+    for o in seeds:
+        n = so[o]
+        alive = o in state["alive_title"] or o in state["alive_chase"]
+        S[n] = {"k": o, "last": _po_short(o).upper(), "name": config.manager_name(o), "team": _team_name(o),
+                "rec": _po_plain(_po_rec(state, o)), "me": o == me, "out": not alive, "ini": _initials(o)}
+    sd = lambda o: so.get(o) if o else None  # noqa: E731
+    wks = lambda ws: f"Wk {ws[0]}" if len(ws) == 1 else f"Wks {ws[0]}–{ws[-1]}"  # noqa: E731
+    mine = playoff_home.my_game(state, me)
+    mine_key = mine["key"] if mine else None
+
+    def parts(g):
+        st_html = _po_stakes(state, g, me)
+        bits = re.findall(r'<div class="pos-st"><span class="(\w)">\w+</span>(.*?)</div>', st_html)
+        win = next((b for c, b in bits if c == "w"), "")
+        lose = next((b for c, b in bits if c == "l"), "")
+        return win, ("Lose: " + lose if lose else "")
+    G = {}
+    for k in playoff_home.GAME_ORDER:
+        g = G0[k]
+        plays, note = parts(g)
+        e = {"side": g["side"], "state": g["state"], "mine": k == mine_key, "round": _po_plain(_po_game_title(state, g)),
+             "wks": wks(g["weeks"]), "plays": plays, "note": note}
+        if g["kind"] == "three":
+            e["chip"] = f"THREE-WAY · WK {g['weeks'][0]}"
+            e["foot"] = f"TOP {fmt['chase'].get('advance', 2)} ADVANCE · 3RD OUT"
+            e["from"] = [[sd(o) for o in c] for c in g["cands"]]
+            if all(g["teams"]):
+                rows = []
+                for l in g["legs"]:
+                    o = l["owner"]
+                    tag = ("ADV" if o in g["advance"] else "OUT") if g["state"] == "final" else (
+                        f'{g["p_adv"].get(o, 0):.0f}% ON' if g["p_adv"] else "")
+                    score = f'{l["pts"]:.1f}' if l["state"] != "future" else f'{l["proj"]:.0f}'
+                    rows.append({"seed": sd(o), "score": score, "tag": tag})
+                if g["state"] == "final":
+                    rows.sort(key=lambda r: (r["tag"] != "ADV", r["seed"]))
+                e["rows"] = rows
+                e["pj"] = ("one week, each team's own score" if g["state"] == "future"
+                           else "final" if g["state"] == "final" else "score so far · top two go on")
+                e["from"] = [[sd(o)] for o in g["teams"]]
+            G[k] = e
+            continue
+        e.update({"a": sd(g["a"]), "b": sd(g["b"]), "winner": sd(g["winner"])})
+        if k in ("sf1", "sf2") or k.startswith("c"):
+            pair = (fmt["championship"]["semis"][int(k[2]) - 1] if k.startswith("sf")
+                    else fmt["chase"]["pairs"][int(k[1:]) - 1])
+            e["pa_seed"], e["pb_seed"] = pair
+        if g["a"] and g["b"]:
+            e["sa"], e["sb"] = f'{g["tot_a"]:.1f}', f'{g["tot_b"]:.1f}'
+            lab = {"sf1": "SEMI", "sf2": "SEMI", "title": "TITLE", "final": "CHASE FINAL"}.get(k, "CHASE R1")
+            e["chip"] = ("YOUR GAME · " if k == mine_key else lab + " · ") + f'{sd(g["a"])} v {sd(g["b"])}'
+            pa = g["p_a"] if g["p_a"] is not None else 50.0
+            if g["state"] == "final":
+                e["line"] = f'FINAL · {_po_short(g["winner"]).upper()} WINS'
+                e["pj"] = "final" + (" · two-week total" if len(g["weeks"]) > 1 else "")
+            else:
+                e["line"] = f'PROJ {g["proj_a"]:.0f}–{g["proj_b"]:.0f} · {pa:.0f}/{100 - pa:.0f}%'
+                legs_in = sum(1 for l in g["legs"] if l["a"]["state"] != "future")
+                e["pj"] = ((f"score so far · leg {max(legs_in, 1)} of {len(g['weeks'])} · " if g["state"] == "live" else "")
+                           + f'proj {g["proj_a"]:.0f}–{g["proj_b"]:.0f} · win {pa:.0f}% / {100 - pa:.0f}%')
+        else:
+            if k == "title":
+                e["chip"] = f"TITLE · {wks(g['weeks']).upper()}"
+                e["from"] = [[sd(o) for o in (g.get("cands_a") or [])], [sd(o) for o in (g.get("cands_b") or [])]]
+            else:
+                e["chip"] = f"CHASE FINAL · {wks(g['weeks']).upper()}"
+                th = G0["three"]
+                e["from"] = [[sd(o) for o in th["teams"]]] if all(th["teams"]) else []
+                e["foot"] = "TWO OF THESE THREE"
+        G[k] = e
+    cur, weeks = state["cur"], state["weeks"]
+    plan = [{"week": p["week"], "label": p.get("short") or p["label"],
+             "cls": "now" if p["week"] == cur else "done" if p["week"] < cur else ""} for p in state["plan"]]
+    if state["status"] == "projected":
+        title = f"{SEASON} PLAYOFFS · <b>PROJECTED</b>"
+        sub = f"if the season ended today · the bracket locks after wk {weeks[0] - 1}"
+    elif state["status"] == "complete":
+        title = f"{SEASON} PLAYOFFS · <b>FINAL</b>"
+        sub = "the title and the Chase are decided"
+    else:
+        title = f"{SEASON} PLAYOFFS · <b>WK {cur}</b> OF {weeks[-1]}"
+        sub = next((p["label"] for p in state["plan"] if p["week"] == cur), "")
+    chips = []
+    if h["reg_champ"]:
+        r = (state.get("records") or {}).get(h["reg_champ"]) or {}
+        chips.append({"kind": "g", "seed": 1, "label": "Reg-season champ",
+                      "text": f'{_po_short(h["reg_champ"])} {r.get("wins", 0)}–{r.get("losses", 0)}'})
+    if h["champion"]:
+        chips.append({"kind": "g", "seed": sd(h["champion"]), "label": f"{SEASON} champ", "text": _po_short(h["champion"])})
+    if h["chase_winner"]:
+        chips.append({"kind": "c", "seed": sd(h["chase_winner"]), "label": f"{SEASON} Chase", "text": _po_short(h["chase_winner"])})
+    if h.get("last_champ") and h["last_champ"] in so:
+        chips.append({"kind": "g", "seed": sd(h["last_champ"]), "label": f"{SEASON - 1} champ", "text": _po_short(h["last_champ"])})
+    last_w = max(fmt["championship"]["title_weeks"])
+    trophy = ({"l1": "CHAMPION", "l2": config.manager_name(h["champion"]).upper()} if h["champion"]
+              else {"l1": "CHAMPION", "l2": f"DECIDED WK {last_w}"})
+    drum = ({"l1": f"{W[0]} BALLS", "l2": config.manager_name(h["chase_winner"]).upper()} if h["chase_winner"]
+            else {"l1": f"{W[0]} BALLS", "l2": f"CHASE WINNER · {SEASON + 1} LOTTERY"})
+    holo = ({"seed": sd(h["last_champ"]), "l1": f"{SEASON - 1} CHAMP", "l2": config.manager_name(h["last_champ"]).upper()}
+            if h.get("last_champ") in so else None)
+    q = st.query_params
+    return {"S": S, "G": G, "faces": {o: _po_face_uri(o) for o in seeds if _po_face_uri(o)},
+            "semis": fmt["championship"]["semis"], "pairs": fmt["chase"]["pairs"],
+            "me": sd(me), "mineKey": mine_key, "balls": int(W[0]), "trophy": trophy, "drum": drum, "holo": holo,
+            "hud": {"title": title, "sub": sub, "chips": chips, "weeks": plan},
+            "take": q.get("po_take") or "", "still": q.get("po_still") == "1", "_done": list(done)}
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def _po_grid_html(data_json: str, tpl_mtime: float) -> str:
+    from pathlib import Path
+    tpl = (Path(__file__).parent / "kreeper" / "static" / "grid_playoffs.html").read_text()
+    return tpl.replace("__DATA__", data_json.replace("</", "<\\/"))
+
+
 def _po_hero_html(state, me) -> str:
-    """The 3D Bracket Grid (filled in by the hero piece)."""
-    return ""
+    """The 3D Bracket Grid hero (kreeper/static/grid_playoffs.html), or ""
+    if anything about it fails — the cards below carry every number anyway."""
+    try:
+        from pathlib import Path
+        tpl = Path(__file__).parent / "kreeper" / "static" / "grid_playoffs.html"
+        return _po_grid_html(json.dumps(_po_hero_data(state, me)), tpl.stat().st_mtime)
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def render_home() -> None:
