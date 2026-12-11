@@ -1423,8 +1423,10 @@ def _po_face_uri(owner: str) -> str:
         return ""
 
 
-def _po_face(owner, cls: str = "") -> str:
-    uri = _po_face_uri(str(owner)) if owner else ""
+def _po_face(owner, cls: str = "", px: int = 34, look: str = "k") -> str:
+    """A playoff face: natural colour up to 64px, the halftone print `look`
+    above that (the size rule in kreeper/faces.py)."""
+    uri = (_face_uri(owner, px, look) or "") if px > faces.NATURAL_MAX else (_po_face_uri(str(owner)) if owner else "")
     if uri:
         return f'<img class="pof {cls}" src="{uri}" alt="">'
     return f'<span class="pof ini {cls}">{_initials(owner) if owner else "?"}</span>'
@@ -1616,7 +1618,7 @@ def _po_my_card(state, me) -> str:
         legs = " &middot; ".join(
             f'Wk {l["week"]} ' + (f'{l[sd]["pts"]:.1f}' if l[sd]["state"] != "future" else f'proj {l[sd]["proj"]:.0f}')
             for l in g["legs"])
-        return (f'<div class="pmy-s{" me" if o == me else ""}">{_po_face(o, "big")}'
+        return (f'<div class="pmy-s{" me" if o == me else ""}">{_po_face(o, "big", 92, "g" if o == me else "p")}'
                 f'<div class="pmy-n"><i>{state["seed_of"].get(o, "")}</i>{_po_short(o).upper()}{" &middot; YOU" if o == me else ""}</div>'
                 f'<small>{_po_sub(state, o)}</small>'
                 f'<div class="pmy-t">{g["tot_" + sd]:.1f}</div><small class="lg">{legs}</small></div>')
@@ -1719,7 +1721,7 @@ _PO_CSS = """<style>
  background:linear-gradient(90deg,rgba(255,206,31,.22),transparent)}
 .pmy-g{display:grid;grid-template-columns:minmax(0,1fr) 170px minmax(0,1fr);align-items:center;padding:16px 14px 10px}
 .pmy-s{text-align:center;min-width:0}
-.pmy-s .pof.big{width:92px;height:92px;box-shadow:0 0 0 4px var(--purple-l),0 0 24px rgba(122,91,216,.6)}
+.pmy-s .pof.big{width:92px;height:92px;background:#1c1238;object-fit:cover;box-shadow:0 0 0 4px var(--purple-l),0 0 24px rgba(122,91,216,.6)}
 .pmy-s.me .pof.big{box-shadow:0 0 0 4px var(--gold),0 0 26px rgba(255,206,31,.55)}
 .pmy-n{margin-top:10px;font:600 22px var(--font-display);letter-spacing:.04em;color:#fff}
 .pmy-n i{font-style:normal;color:#b8a6f0;margin-right:8px}
@@ -2395,20 +2397,39 @@ def _bh(tone: str, kick: str, num, line: str, *, photo=None, grid=None) -> str:
 
 def _hero_html(a: str, b: str, *, pill: str, big_a: float, big_b: float, kicker: str,
                wp: float, sub_a: str, sub_b: str, cells: list, photo_a=None, photo_b=None) -> str:
-    """The matchup as the Draft Room's scoreboard, in Kreeper's colours: your
-    side royal with your best player, theirs black, the win probability as the
-    gold cover number in the middle, then four tiles."""
+    """The matchup as a fight poster: you in the gold halftone print from the
+    left edge, them in the purple print mirrored from the right, each fading
+    before the score, a skewed gold VS on the seam, the win probability as the
+    gold cover number in the middle, then four tiles. Without both prints it
+    is the old cover: each side's best player."""
     tiles = "".join(f'<div><span>{k}</span><b class="{c}">{v}</b><i>{s_}</i></div>' for k, v, s_, c in cells)
-    ra, rb = _rec_at(a), _rec_at(b)  # as it stood going in, in a preview
+    ra, rb = _rec_of(a), _rec_of(b)
+    ga, gb = _face_uri(a, 200, "g"), _face_uri(b, 200, "p")
+    fight = bool(ga and gb)
+    ph_a = f'<img class="xb-ph xb-mg" src="{ga}" alt="">' if fight else _ph_img(photo_a, "xb-ph")
+    ph_b = f'<img class="xb-ph xb-mg" src="{gb}" alt="">' if fight else _ph_img(photo_b, "xb-ph")
     lab = f"{kicker} · {pill}".replace("&middot;", "·").upper()
+    vs = '<span class="xb-vs">VS</span>' if fight else ""
+    f_ = " fight" if fight else ""
     return (
-        f'<div class="kx xb"><div class="xb-s me">{_ph_img(photo_a, "xb-ph")}<div class="xb-t">'
+        f'<div class="kx xb{f_}{_intro("xb") if fight else ""}"><div class="xb-s me{f_}">{ph_a}<div class="xb-t">'
         f'<span>{_team_of(a)}{" &middot; " + ra if ra else ""}</span><b>{big_a:.1f}</b><i>{sub_a}</i></div></div>'
-        f'<div class="xb-m"><span class="xb-k">{lab}</span><b>{wp * 100:.0f}<sup>%</sup></b><em>win probability</em>'
+        f'<div class="xb-m">{vs}<span class="xb-k">{lab}</span><b>{wp * 100:.0f}<sup>%</sup></b><em>win probability</em>'
         f'<div class="xb-bar"><i style="width:{wp * 100:.0f}%"></i></div></div>'
-        f'<div class="xb-s op"><div class="xb-t"><span>{_team_of(b)}{" &middot; " + rb if rb else ""}</span>'
-        f'<b>{big_b:.1f}</b><i>{sub_b}</i></div>{_ph_img(photo_b, "xb-ph")}</div></div>'
+        f'<div class="xb-s op{f_}"><div class="xb-t"><span>{_team_of(b)}{" &middot; " + rb if rb else ""}</span>'
+        f'<b>{big_b:.1f}</b><i>{sub_b}</i></div>{ph_b}</div></div>'
         f'<div class="kx xb-tiles">{tiles}</div>')
+
+
+def _intro(key: str) -> str:
+    """" in" the first time `key` renders this session, so an entrance plays
+    once per page load (every nav link is a full load) and not again on a
+    rerun or Live's 30-second refresh."""
+    seen = st.session_state.setdefault("_intros", set())
+    if key in seen:
+        return ""
+    seen.add(key)
+    return " in"
 
 
 def _advice(me: str, week: int) -> dict | None:
@@ -2712,9 +2733,9 @@ def _gotw(sk: dict):
 
 
 def _gotw_cover(ctx: dict, g: dict, games: list, me, cur: int) -> str:
-    """The fight cover, circle-photo variant: a colour band per side with the
-    manager's ringed circle (the photos are ~55px sources, so they never go
-    past 64px), the score and both odds; the stakes in the middle."""
+    """The fight cover: both managers in halftone print from the outer edges
+    (the ringed circle on a colour band when a print is missing), the score
+    and both odds; the stakes in the middle."""
     a, b = g["a"], g["b"]
     sa, sb = ctx["sides"].get(a), ctx["sides"].get(b)
     oa, ob = (_outlook(ctx, sa), _outlook(ctx, sb)) if sa and sb else (None, None)
@@ -2724,11 +2745,17 @@ def _gotw_cover(ctx: dict, g: dict, games: list, me, cur: int) -> str:
         win, lose = (g["if_a"], g["if_b"]) if o == a else (g["if_b"], g["if_a"])
         rec = _rec_at(o)
         big = (f'{out["points"]:.1f}' if started else f'{out["final"]:.1f}') if out else _first(o)
-        band = f'<div class="gw-band">{_mgr_face(o, "gw-cf")}</div>'
+        band = (f'<img class="gw-ph" src="{prints[o]}" alt="">' if prints
+                else f'<div class="gw-band">{_mgr_face(o, "gw-cf")}</div>')
         txt = (f'<div class="gw-t"><span>{config.manager_name(o)}{" &middot; " + rec if rec else ""}</span>'
                f'<b>{big}</b><i>win &rarr; <em class="up">{win.get(o, 0)}%</em> &middot; '
                f'lose &rarr; <em class="dn">{lose.get(o, 0)}%</em> playoffs</i></div>')
-        return f'<div class="gw-s {cls}">' + (band + txt if cls == "l" else txt + band) + '</div>'
+        return (f'<div class="gw-s {cls}{" fight" if prints else ""}">'
+                + (band + txt if cls == "l" else txt + band) + '</div>')
+    # in print when both have one: gold for the viewer, purple for whoever
+    # he's up against; gold for both when it isn't his game
+    prints = {o: _face_uri(o, 200, "p" if me in (a, b) and o != me else "g") for o in (a, b)}
+    prints = prints if all(prints.values()) else {}
     nxt = games[1] if len(games) > 1 else None
     sub = (f'next: {_first(nxt["a"])}&ndash;{_first(nxt["b"])} &middot; {nxt["stakes"]}'
            if nxt and nxt["stakes"] else "the week's only game that matters")
@@ -2736,7 +2763,7 @@ def _gotw_cover(ctx: dict, g: dict, games: list, me, cur: int) -> str:
     mid = (f'<div class="gw-m"><span class="gw-k">Stakes &middot; week {cur}</span><b>{g["stakes"]}</b>'
            f'<span class="gw-vs">VS</span><em>points of playoff odds on the line</em>'
            f'<span class="gw-sub">{kick} scores &middot; {sub}</span></div>')
-    cover = f'<div class="kx gw">{side(a, "l", oa)}{mid}{side(b, "r", ob)}</div>'
+    cover = f'<div class="kx gw{_intro("gw")}">{side(a, "l", oa)}{mid}{side(b, "r", ob)}</div>'
 
     # tiles: all-time, the score, the ripple, your rooting interest
     h = get_h2h(a, b, cur)

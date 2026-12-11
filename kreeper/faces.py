@@ -87,4 +87,59 @@ i.mf.mm-mf{ width:52px; height:52px; font-size:16px; }
   .kx .sr-t i.mf{ width:30px; height:30px; } .kx .sr-t{ gap:7px; }
   .kx .sr-tag{ margin-left:0; margin-top:2px; vertical-align:0; }
 }
+
+/* --- the fight-poster cover (app._hero_html): each print is a square the
+   full height of its band at the outer edge, sized by height so a wide screen
+   never zooms into a slice of a face; theirs is mirrored so the two face
+   each other; both fade out before the score; VS on the seam --- */
+.kx .xb-s.fight{ position:relative; }
+.kx .xb-s .xb-ph.xb-mg{ position:absolute; top:0; bottom:0; height:100%; width:auto; max-width:62%; aspect-ratio:1 / 1; margin:0;
+  object-fit:cover !important; object-position:center 30% !important; filter:none; mix-blend-mode:normal; opacity:1; z-index:0;
+  -webkit-mask-image:linear-gradient(to right,#000 64%,transparent 100%); mask-image:linear-gradient(to right,#000 64%,transparent 100%); }
+.kx .xb-s.me .xb-ph.xb-mg{ left:0; }
+.kx .xb-s.op .xb-ph.xb-mg{ right:0; left:auto; transform:scaleX(-1); opacity:.95; }
+.kx .xb-s.fight .xb-t{ position:relative; z-index:1; }
+.kx .xb-s.me.fight .xb-t{ text-align:right; }
+.kx .xb-s.fight .xb-t b{ text-shadow:0 2px 14px rgba(20,10,46,.55); }
+[data-testid="stMarkdownContainer"] .kx span.xb-vs.xb-vs{ display:inline-block; font-family:'Oswald',sans-serif; font-weight:700; font-style:italic;
+  font-size:20px; line-height:1; letter-spacing:.02em; color:#2a1a5e !important; background:#ffce1f; padding:4px 11px; border-radius:4px;
+  transform:skewX(-10deg); margin-bottom:8px; box-shadow:0 6px 18px rgba(10,5,30,.45); }
+@media (max-width:1100px){
+  .kx .xb-s.fight .xb-ph.xb-mg{ bottom:0; height:100%; }
+  .kx .xb-s.me.fight .xb-ph.xb-mg{ left:0; } .kx .xb-s.op.fight .xb-ph.xb-mg{ right:0; opacity:.95; }
+}
+@media (max-width:760px){
+  /* a phone half is ~180px: the faces bleed in from the outer edges across
+     only the top of each half and fade out downward; the name, score and odds
+     sit below, so no text lands on a face; VS on the seam between them */
+  .kx.xb.fight{ position:relative; grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+  .kx .xb-s.fight{ min-height:196px; align-items:flex-end; padding:0 12px 10px; }
+  .kx .xb-s.fight .xb-ph.xb-mg{ top:0; bottom:auto; height:118px; max-width:none; opacity:1;
+    -webkit-mask-image:linear-gradient(to top,transparent 0,#000 38%); mask-image:linear-gradient(to top,transparent 0,#000 38%); }
+  .kx .xb-s.op.fight .xb-ph.xb-mg{ opacity:.95; }
+  .kx .xb-s.me.fight{ padding-right:22px; } .kx .xb-s.op.fight{ padding-left:22px; }
+  .kx .xb-s.fight .xb-t{ text-align:left; } .kx .xb-s.me.fight .xb-t{ text-align:right; }
+  [data-testid="stMarkdownContainer"] .kx.xb.fight .xb-t span{ white-space:normal; font-size:9.5px; letter-spacing:.1em; line-height:1.35; }
+  .kx.xb.fight .xb-t b{ font-size:40px; }
+  .kx.xb.fight .xb-t i{ white-space:normal; line-height:1.35; }
+  [data-testid="stMarkdownContainer"] .kx.xb.fight span.xb-vs.xb-vs{ position:absolute; left:50%; top:59px; translate:-50% -50%; z-index:3;
+    font-size:15px; margin:0; }
+}
+
+/* --- Game of the Week cover in print: same poster, both from the outer
+   edges on the purple halves (app._gotw_cover; the ringed-circle band
+   stays as the fallback when a print is missing) --- */
+.kx .gw-s.fight{ position:relative; overflow:hidden; }
+.kx .gw-s.fight .gw-ph{ position:absolute; top:0; bottom:0; height:100%; width:auto; max-width:58%; aspect-ratio:1 / 1; z-index:0;
+  object-fit:cover !important; object-position:center 30% !important;
+  -webkit-mask-image:linear-gradient(to right,#000 64%,transparent 100%); mask-image:linear-gradient(to right,#000 64%,transparent 100%); }
+.kx .gw-s.l.fight .gw-ph{ left:0; } .kx .gw-s.r.fight .gw-ph{ right:0; transform:scaleX(-1); }
+.kx .gw-s.fight .gw-t{ position:relative; z-index:1; }
+.kx .gw-s.fight .gw-t b{ text-shadow:0 2px 14px rgba(20,10,46,.55); }
+@media (max-width:760px){
+  .kx .gw-s.fight{ min-height:196px; justify-content:flex-end; }
+  .kx .gw-s.fight .gw-t{ flex:none; padding-top:0; }
+  .kx .gw-s.fight .gw-ph{ bottom:auto; height:118px; max-width:none;
+    -webkit-mask-image:linear-gradient(to top,transparent 0,#000 38%); mask-image:linear-gradient(to top,transparent 0,#000 38%); }
+}
 </style>"""
