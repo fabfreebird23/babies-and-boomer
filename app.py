@@ -63,7 +63,7 @@ from kreeper.adp import consensus as adp_consensus
 from kreeper.names import normalize_name
 
 st.set_page_config(page_title="Babies and Boomer — Keeper Hub", layout="wide")
-theme.inject(st)
+st.markdown(theme.CSS + faces.CSS, unsafe_allow_html=True)   # theme.inject + the faces' styles, one element (no gap)
 
 LEAGUE = config.league()
 SEASON = config.current_season()
@@ -1182,15 +1182,19 @@ def render_standings() -> None:
             body.append(f'<div class="sr-cut"><span>PLAYOFF LINE &middot; TOP {PLAYOFF_TEAMS} MAKE THE BRACKET</span></div>')
         w = 18 + 82 * (r["points_for"] - lo) / span
         stk = r["streak"] or ""
+        tag = ('<em class="sr-tag">leader</em>' if r["rank"] == 1 and played else
+               '<em class="sr-tag meal">buys the draft meal</em>' if r["rank"] == len(table) and played else "")
         body.append(
             f'<div class="sr{" me" if r["owner"] == me else ""}"><span class="sr-n">{r["rank"]}</span>'
-            f'<div class="sr-t"><b>{config.manager_name(r["owner"])}</b>'
-            f'<span>{rec} &middot; {r["points_for"]:.0f} for &middot; {r["points_against"]:.0f} against</span></div>'
+            f'<div class="sr-t">{_mgr_face(r["owner"], "lead" if r["rank"] == 1 and played else "last" if r["rank"] == len(table) and played else "")}'
+            f'<div><b>{config.manager_name(r["owner"])}{tag}</b>'
+            f'<span>{rec} &middot; {r["points_for"]:.0f} for &middot; {r["points_against"]:.0f} against</span></div></div>'
             f'<div class="sr-b"><i style="width:{w:.0f}%"></i><em>{r["points_for"]:.0f}</em></div>'
             f'<span class="sr-k {"w" if stk.startswith("W") else ""}">{stk or "&mdash;"}</span></div>')
     st.markdown('<div class="kx">' + "".join(body) + "</div>", unsafe_allow_html=True)
     st.caption(f"Top {PLAYOFF_TEAMS} make the championship bracket — the line sits under "
-               f"#{PLAYOFF_TEAMS}. Everyone below plays the consolation bracket.")
+               f"#{PLAYOFF_TEAMS}. Everyone below plays the consolation bracket "
+               f"(and the last-place finisher buys the draft meal).")
 
     st.markdown(theme.section_head('Weekly Scoreboard', 'pick a week'), unsafe_allow_html=True)
     results = get_season_results()
@@ -2085,8 +2089,8 @@ def _team_name(owner: str) -> str:
 
 def _two_cell(owner: str, win: bool = False) -> str:
     """Two-line table cell: the manager's name on top, their team name under it."""
-    return (f'<td class="two{" w" if win else ""}"><b>{_team_of(owner)}</b>'
-            f'<span>{_team_name(owner)}</span></td>')
+    return (f'<td class="two{" w" if win else ""}"><div class="tw">{_mgr_face(owner)}<div><b>{_team_of(owner)}</b>'
+            f'<span>{_team_name(owner)}</span></div></div></td>')
 
 
 @st.cache_data(ttl=900, show_spinner=False)
@@ -3208,8 +3212,9 @@ def render_live() -> None:
 
             def half(side, o, cls):
                 r = _rec_of(side["owner"])
-                img = _ph_img(_top_pid(ctx, side), "mm-f")
-                txt = (f'<div><span>{_team_of(side["owner"])}{" &middot; " + r if r else ""}</span>'
+                img = (_mgr_face(side["owner"], "mm-mf") if _face_uri(side["owner"], 52)
+                       else _ph_img(_top_pid(ctx, side), "mm-f"))
+                txt = (f'<div><span>{_team_of(side["owner"])}{" <em class=mrec>&middot; " + r + "</em>" if r else ""}</span>'
                        f'<b>{o["points"]:.1f}</b><i>proj {o["final"]:.0f} &middot; {o["left"]} to play</i></div>')
                 return f'<div class="mm-s {cls}">' + (img + txt if cls == "a" else txt + img) + '</div>'
             cards.append(
@@ -6268,9 +6273,10 @@ def _masthead_right(current: str) -> str:
     if current == "in_season":
         wk = season.live_week()
         total = season.regular_season_weeks()
-        line = (f'Playoffs &middot; Week {wk}' if wk > total else f'Week {wk} of {total}') if wk else "Kickoff"
+        line = ((f'Playoffs &middot; Week {wk} of {season.last_week()}' if wk > total else f'Week {wk} of {total}')
+                if wk else "Kickoff")
         me = _me()
-        chip = (f'<span class="mechip" role="button" data-toggle="bb-pop-me"><span class="av sm">{_initials(me)}</span>'
+        chip = (f'<span class="mechip" role="button" data-toggle="bb-pop-me">{_mgr_face(me, "mchip")}'
                 f'{_team_of(me)} <i>&#9662;</i></span>' if me else
                 '<span class="mechip" role="button" data-toggle="bb-pop-me">Pick your team <i>&#9662;</i></span>')
         return f'<div class="mh-right"><div class="mh-meta">{SEASON} &middot; {line}</div>{chip}</div>'
