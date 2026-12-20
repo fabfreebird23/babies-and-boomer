@@ -1,21 +1,15 @@
 {
   "season": 2026,
   "scoring": "ppr",
-  "updated_utc": "2026-12-19T15:40:42Z",
+  "updated_utc": "2026-12-20T15:56:52Z",
   "sources": [
-    "CBS",
-    "DraftKings",
-    "Drafters",
-    "ESPN",
-    "FootballGuys",
-    "NFFC",
-    "Underdog"
+    "ESPN"
   ],
   "status": {
     "fantasypros": "disabled",
     "espn": "ok (400 rows)",
-    "footballguys": "ok (2414 rows)",
+    "footballguys": "FAILED: HTTPError: 403 Client Error: Forbidden for url: https://www.footballguys.com/adp",
     "sleeper": "FAILED: ValueError: DraftSharks: no Sleeper ADP rows parsed (layout/key changed)"
   },
-  "players": 606
+  "players": 400
 }
