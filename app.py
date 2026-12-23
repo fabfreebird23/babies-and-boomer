@@ -11,6 +11,8 @@ import datetime as dt
 import json
 import math
 import re
+import sys
+import threading
 
 import pandas as pd
 import streamlit as st
@@ -34,7 +36,6 @@ def _fresh_kreeper() -> None:
     """
     import hashlib
     import pathlib
-    import sys
     root = pathlib.Path(__file__).resolve().parent / "kreeper"
     h = hashlib.sha1()
     for f in sorted(root.rglob("*.py")):
@@ -52,15 +53,19 @@ def _fresh_kreeper() -> None:
     kreeper._fingerprint = fp
 
 
-_fresh_kreeper()
+# One visitor at a time: two first loads after a deploy used to drop the
+# modules out from under each other (KeyError: 'kreeper'). The lock lives on
+# `sys` because this file runs again, from the top, for everyone.
+with sys.__dict__.setdefault("_kreeper_lock", threading.RLock()):
+    _fresh_kreeper()
 
-from kreeper import (config, nextyear, draftboard, engine, gameday, history, live_draft, phase, season,
-                     playoffs, playoffs_view, stakes,
-                     sleeper, storage, theme)
-from kreeper import tradeblock
-from kreeper import faces
-from kreeper.adp import consensus as adp_consensus
-from kreeper.names import normalize_name
+    from kreeper import (config, nextyear, draftboard, engine, gameday, history, live_draft, phase, season,
+                         playoffs, playoffs_view, stakes,
+                         sleeper, storage, theme)
+    from kreeper import tradeblock
+    from kreeper import faces
+    from kreeper.adp import consensus as adp_consensus
+    from kreeper.names import normalize_name
 
 st.set_page_config(page_title="Babies and Boomer — Keeper Hub", layout="wide")
 st.markdown(theme.CSS + faces.CSS, unsafe_allow_html=True)   # theme.inject + the faces' styles, one element (no gap)
