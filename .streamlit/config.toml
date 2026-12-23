@@ -4,7 +4,7 @@ primaryColor = "#4b2d9f"
 backgroundColor = "#f4f0e6"
 secondaryBackgroundColor = "#ffffff"
 textColor = "#241a40"
-font = "sans serif"
+font = "Inter, sans-serif"
 
 [server]
 headless = true
