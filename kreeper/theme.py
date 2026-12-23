@@ -1232,6 +1232,7 @@ img.logo.logo{ filter:none; object-fit:contain !important; object-position:cente
   .kx .mk{ grid-template-columns:34px minmax(0,1fr) 50px; } .kx .mk-b{ display:none; }
   table.dboard.dboard{ min-width:870px; }
 }
+@media (max-width:420px){ .kb-g.two .kb-row{ font-size:13px; white-space:normal; line-height:1.15; } }
 </style>
 """.replace("__NUMHEADS__", _NUM_HEADS)
 

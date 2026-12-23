@@ -4,7 +4,7 @@ import ast
 import re
 from pathlib import Path
 
-from kreeper import faces, theme
+from kreeper import faces, playoffs_view, theme
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = (ROOT / "app.py").read_text()
@@ -75,7 +75,7 @@ def test_heroes_use_the_sites_typefaces():
 
 
 def test_playoff_home_has_no_glow_outside_the_scene():
-    css = APP[APP.index("_PO_CSS = "):APP.index("def _po_week")]
+    css = playoffs_view.HOME_CSS
     assert "gradient" not in css and "border-left:3px" not in css and "opacity" not in css.replace("never in opacity", "")
     assert not re.search(r"#[0-9a-f]{3,6}\b", css), "colours come from the tokens"
 
@@ -128,3 +128,11 @@ def test_a_two_week_games_win_chance_is_the_whole_games():
     ctx = {"bracket": {"1": g, "2": g}}
     assert f(ctx, {"owner": "1"}, {}, {}) == .3 and f(ctx, {"owner": "2"}, {}, {}) == .7
     assert f({"bracket": {}}, {"owner": "1"}, {}, {}) == .9
+
+
+def test_a_pages_styles_outlive_it():
+    """Streamlit drops a page's own <style> before its last frame has faded."""
+    head = APP[APP.index("st.set_page_config("):APP.index("LEAGUE = ")]
+    for css in ("theme.CSS", "faces.CSS", "playoffs_view.CSS", "playoffs_view.HOME_CSS", "theme.TRADE_BLOCK_CSS"):
+        assert css in head and APP.count(css) == 1, css
+    assert '"\\n".join((theme.CSS' in head, "run together, all but the first are printed on the page"

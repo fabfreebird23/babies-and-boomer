@@ -69,7 +69,11 @@ with sys.__dict__.setdefault("_kreeper_lock", threading.RLock()):
     from kreeper.names import normalize_name
 
 st.set_page_config(page_title="Babies and Boomer — Keeper Hub", layout="wide")
-st.markdown(theme.CSS + faces.CSS, unsafe_allow_html=True)   # theme.inject + the faces' styles, one element (no gap)
+# Every page's styles, in one element that is there on every page. A page that
+# brought its own took them away again while its last frame was still fading out.
+# (Each starts its own line: markdown prints a <style> that follows another.)
+st.markdown("\n".join((theme.CSS, faces.CSS, playoffs_view.CSS, playoffs_view.HOME_CSS, theme.TRADE_BLOCK_CSS)),
+            unsafe_allow_html=True)
 
 LEAGUE = config.league()
 SEASON = config.current_season()
@@ -1054,7 +1058,7 @@ def render_keeper_value_board() -> None:
         st.download_button(
             "Download all keepers (CSV)",
             pd.DataFrame(export).to_csv(index=False),
-            file_name=f"kreeper_keepers_{SEASON}.csv", mime="text/csv",
+            file_name=f"babies_and_boomer_keepers_{SEASON}.csv", mime="text/csv",
         )
 
     # Recent updates — who changed their keepers and when (shared-URL audit trail).
@@ -1607,7 +1611,7 @@ def _po_my_card(state, me) -> str:
             for l in g["legs"])
         return (f'<div class="pmy-s{" me" if o == me else ""}">{_po_face(o, "big", 92, "g" if o == me else "p")}'
                 f'<div class="pmy-n"><i>{state["seed_of"].get(o, "")}</i>{config.manager_name(o)}</div>'
-                f'<small>{_po_sub(state, o)}</small>'
+                f'<small>{_po_sub(state, o).replace("&ndash;", "&#8288;&ndash;&#8288;")}</small>'
                 f'<div class="pmy-t">{g["tot_" + sd]:.1f}</div><small class="lg">{legs}</small></div>')
     n = len(g["weeks"])
     if g["state"] == "final":
@@ -1698,116 +1702,6 @@ def _po_honors(state) -> str:
     return '<div class="pohs">' + "".join(tiles) + "</div>"
 
 
-_PO_CSS = """<style>
-.kpo .pof{width:32px;height:32px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;
- object-fit:cover;background:var(--panel2);font:600 12px var(--font-display);color:var(--purple)}
-.kpo .me>.pof,.kpo .pof.me{box-shadow:0 0 0 2px var(--gold)}
-.kpo :is(em,small,u,s){font-style:normal;text-decoration:none}
-
-/* your game: two prints, two scores, one chance */
-.kpo .pmy{margin:4px 0 16px;border-radius:12px;overflow:hidden;background:var(--panel);border:1px solid var(--line)}
-.kpo .pmy-h{padding:12px 16px 0;font:600 14px var(--font-body);color:var(--ink)}
-.kpo .pmy-h u{font-weight:400;font-size:12px;color:var(--muted);margin-left:8px}
-.kpo .pmy-g{display:grid;grid-template-columns:minmax(0,1fr) 200px minmax(0,1fr);align-items:center;padding:16px}
-.kpo .pmy-s{display:grid;grid-template-columns:112px minmax(0,1fr);gap:0 16px;align-items:center;min-width:0}
-.kpo .pmy-s>*{grid-column:2}.kpo .pmy-s>.pof.big{grid-column:1;grid-row:1 / 5}
-.kpo .pmy-s:not(.me){grid-template-columns:minmax(0,1fr) 112px;text-align:right}
-.kpo .pmy-s:not(.me)>*{grid-column:1}.kpo .pmy-s:not(.me)>.pof.big{grid-column:2}
-.kpo .pof.big{width:112px;height:112px;border-radius:8px;background:var(--purple-d);box-shadow:none;font-size:28px;color:#fff}
-.kpo .pmy-n{font:600 20px/1.2 var(--font-display);color:var(--ink)}
-.kpo .pmy-n i{font-style:normal;color:var(--muted);margin-right:8px}
-.kpo .pmy-s small{display:block;font:400 12px/1.4 var(--font-body);color:var(--muted);overflow-wrap:anywhere}
-.kpo .pmy-t{font:400 40px/1.2 var(--font-poster);color:var(--ink)}
-.kpo .pmy-m{text-align:center;display:grid;gap:4px}
-.kpo .pmy-m b{font:600 40px/1 var(--font-display);color:var(--purple)}
-.kpo .pmy-m :is(em,small){font:400 12px/1.4 var(--font-body);color:var(--muted)}
-.kpo .pmy-f{padding:12px 16px 16px;display:grid;gap:8px;border-top:1px solid var(--line)}
-
-/* what a result is worth: the outcome in a narrow column, the meaning beside it */
-.kpo .pos-st{display:grid;grid-template-columns:40px minmax(0,1fr);gap:8px;font:400 13px/1.45 var(--font-body);color:var(--muted)}
-.kpo .pos-st b{color:var(--ink);font-weight:600}
-.kpo .pos-st u{font-weight:600}.kpo .pos-st u.w{color:var(--teal)}.kpo .pos-st u.l{color:var(--red)}
-
-/* the round's games */
-.kpo .pocs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,430px),1fr));gap:12px;margin:4px 0 8px}
-.kpo .pocs.sm{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
-.kpo .pocs-h{font:600 14px var(--font-body);color:var(--ink);margin:24px 0 8px}
-.kpo .poc{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px;display:grid;gap:4px;align-content:start}
-.kpo .poc.mine{border-color:var(--gold-d)}
-.kpo .poh{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap}
-.kpo .poh b{font:600 16px var(--font-display);color:var(--ink)}
-.kpo .poh em{font:400 12px var(--font-body);color:var(--muted)}
-.kpo .poh u{font:600 12px var(--font-body);color:var(--muted)}.kpo .poh u.live{color:var(--red)}
-.kpo .por{display:grid;grid-template-columns:32px minmax(0,1fr) auto 64px 52px;gap:4px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
-.kpo .poh+.por{border-top:0}
-.kpo .por .pn{min-width:0;line-height:1.3}
-.kpo .por .pn b{display:block;font:600 14px var(--font-body);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.kpo .por .pn b i{font-style:normal;color:var(--muted);margin-right:8px}
-.kpo .por.me .pn b{color:var(--gold-ink)}
-/* the losing side steps back in colour, never in opacity */
-.kpo .por.lost :is(.pn b,.ptot strong,.plg s){color:var(--muted)}
-.kpo .por .pn small,.kpo .plg s small,.kpo .ptot small{display:block;font:400 12px var(--font-body);color:var(--muted)}
-.kpo .por .pn small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.kpo .plg{display:flex;gap:4px}
-.kpo .plg s{min-width:44px;text-align:right;font:500 13px/1.2 var(--font-body);color:var(--ink)}
-.kpo .plg s.live{color:var(--red)}.kpo .plg s.proj{color:var(--muted)}
-.kpo .ptot{text-align:right;line-height:1.2}.kpo .ptot strong{font:600 20px var(--font-display);color:var(--ink)}
-.kpo .por>em{font:600 13px var(--font-body);color:var(--ink);text-align:right}
-.kpo .por>em.adv{color:var(--teal)}.kpo .por>em.out{color:var(--muted);font-weight:400}
-.kpo .pstk{display:grid;gap:4px;padding-top:12px;border-top:1px solid var(--line);margin-top:4px}
-.kpo .popend{display:flex;flex-wrap:wrap;gap:8px 16px;padding:8px 0 4px}
-.kpo .pog{display:flex;align-items:center}.kpo .pog .pof{margin-right:-8px;box-shadow:0 0 0 2px var(--panel)}
-.kpo .pog i{font-style:normal;margin-left:16px;font:600 13px/1.3 var(--font-body);color:var(--ink)}
-.kpo .pog i small{display:block;font:400 12px var(--font-body);color:var(--muted)}
-.kpo .pnote{font:400 12px var(--font-body);color:var(--muted)}
-
-/* what every finish is worth */
-.kpo .pold,.kpo .potab{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:4px 0 12px}
-.kpo .pol{display:grid;grid-template-columns:200px 200px minmax(0,1fr);gap:4px 16px;align-items:center;padding:8px 16px;min-height:52px}
-.kpo .pol+.pol{border-top:1px solid var(--line)}
-.kpo .pol b{display:block;font:600 16px/1.3 var(--font-display);color:var(--ink)}
-.kpo .pol small{display:block;font:400 12px/1.4 var(--font-body);color:var(--muted)}
-.kpo .pol .lw{display:flex;flex-wrap:wrap;gap:4px 16px}
-.kpo .who{flex:none;white-space:nowrap;display:inline-flex;align-items:center;gap:8px;font:500 13px var(--font-body);color:var(--ink)}
-.kpo .who .pof{width:24px;height:24px}.kpo .who em{color:var(--muted)}
-.kpo .who.me,.kpo .who.me em{color:var(--gold-ink)}
-.kpo .ptr{display:grid;grid-template-columns:24px minmax(0,1.2fr) 100px minmax(0,1.6fr);gap:4px 12px;align-items:center;
- padding:8px 16px;border-top:1px solid var(--line);font:400 13px var(--font-body);color:var(--ink)}
-.kpo .ptr.th{border-top:0;font:400 12px var(--font-body);color:var(--muted)}.kpo .ptr.th b{font:inherit;color:inherit}
-.kpo .ptr.me{background:var(--gold-soft)}
-.kpo .ptr b.sd{font:600 16px var(--font-display);color:var(--muted)}
-.kpo .ptr .nm{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap}.kpo .ptr .nm .pof{width:28px;height:28px}
-.kpo .ptr .nm b{font-weight:600;overflow:hidden;text-overflow:ellipsis}.kpo .ptr .nm small{font-size:12px;color:var(--muted)}
-.kpo .ptr .st{font:400 12px var(--font-body);white-space:nowrap;color:var(--muted)}.kpo .ptr .st.title{color:var(--ink);font-weight:600}
-.kpo .bls{display:flex;flex-wrap:wrap;gap:4px 12px}
-.kpo .bl{white-space:nowrap;color:var(--muted)}.kpo .bl b{color:var(--ink);font-weight:600}.kpo .bl.hi b{color:var(--purple)}
-.kpo .pfoot{font:400 12px/1.6 var(--font-body);color:var(--muted);margin:8px 0 0;max-width:90ch}.kpo .pfoot.notes{margin-top:16px}
-
-/* honors: one row */
-.kpo .pohs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:1px;margin:4px 0 8px;background:var(--line);
- border:1px solid var(--line);border-radius:12px;overflow:hidden}
-.kpo .poh-t{display:flex;gap:12px;align-items:center;background:var(--panel);padding:12px 16px}
-.kpo .poh-t .pof{width:40px;height:40px}
-.kpo .poh-t :is(small,span){display:block;font:400 12px/1.4 var(--font-body);color:var(--muted)}
-.kpo .poh-t b{display:block;font:600 16px/1.3 var(--font-display);color:var(--ink)}
-.kpo .poh-t.tbd b{color:var(--muted)}
-@media (max-width:760px){
- iframe[srcdoc*="bb-playoff-grid"]{height:600px !important}
- [data-testid="stElementContainer"]:has(> iframe[srcdoc*="bb-playoff-grid"]){max-height:600px;height:600px;overflow:hidden}
- .kpo .pmy-g{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
- .kpo .pmy-m{order:3;grid-column:1 / -1;grid-template-columns:auto minmax(0,1fr);gap:0 12px;text-align:left;align-items:center;border-top:1px solid var(--line);padding-top:12px}
- .kpo .pmy-m b{grid-row:1 / 4;font-size:28px}
- .kpo .pmy-s,.kpo .pmy-s:not(.me){grid-template-columns:minmax(0,1fr);gap:4px}
- .kpo .pmy-s>*,.kpo .pmy-s>.pof.big,.kpo .pmy-s:not(.me)>.pof.big{grid-column:1;grid-row:auto}.kpo .pmy-s:not(.me)>.pof.big{justify-self:end}
- .kpo .pof.big{width:80px;height:80px}.kpo .pmy-n{font-size:16px}.kpo .pmy-t{font-size:28px}
- .kpo .por{grid-template-columns:32px minmax(0,1fr) 60px 50px;gap:4px 8px}.kpo .por .plg{display:none}
- .kpo .pol{grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:12px;align-items:start}.kpo .pol .lw{grid-column:1/-1}
- .kpo .ptr{grid-template-columns:20px minmax(0,1fr) auto;padding:8px 12px}.kpo .ptr .bls{grid-column:2/-1}
- .kpo .ptr.th b:nth-child(3){display:none}
-}
-</style>"""
-
-
 def _render_playoff_home() -> bool:
     """Home in playoff mode (the last regular-season week through the
     final, or previewed with ?playoffs=1). False — and Home renders as usual
@@ -1829,7 +1723,6 @@ def _render_playoff_home() -> bool:
         return False
     if hero:
         components.html(hero, height=700)
-    st.markdown(_PO_CSS, unsafe_allow_html=True)
     if me:
         st.markdown(f'<div class="kpo">{my}</div>', unsafe_allow_html=True)
     else:
@@ -3909,7 +3802,7 @@ def _render_keeper_market_next() -> None:
                 unsafe_allow_html=True)
     st.markdown('<div class="kx">' + "".join(out[:25]) + '</div>', unsafe_allow_html=True)
     st.caption(f"Value = his talent on the draft-value curve minus what that round's pick would land in a "
-               f"keeper-depleted draft — the {nxt} Keepers number. **RK** = a rookie keeper now; on a trade "
+               f"keeper-depleted draft — the {nxt} Keepers number. **Rookie** = a rookie keeper now; on a trade "
                "he converts to a regular keeper at his original rookie draft round and the 3-year clock starts.")
 
 
@@ -3961,7 +3854,7 @@ def render_trade_targets() -> None:
     st.markdown(f'<p style="margin:.2rem 0 .6rem;">Keepable at <b>Round {rnd}</b>:</p>', unsafe_allow_html=True)
     st.markdown('<div class="kx">' + "".join(rows) + '</div>', unsafe_allow_html=True)
     st.caption(f"Value = the player's talent minus what a Round {rnd} pick would actually "
-               "land once keepers are off the board. **RK** = currently a rookie keeper — on a "
+               "land once keepers are off the board. **Rookie** = currently a rookie keeper — on a "
                "trade they convert to a regular keeper at the round they were originally "
                "drafted as a rookie (rookie status doesn't transfer and the 3-year clock "
                "starts), which is the cost shown here.")
@@ -4447,8 +4340,7 @@ def _tb_post_form(me: str, rosters: dict, assets: dict) -> None:
 
 
 def render_trade_block() -> None:
-    st.markdown(getattr(theme, "TRADE_BLOCK_CSS", "")
-                + theme.section_head('Trade <span class="g">Block</span>', page=True), unsafe_allow_html=True)
+    st.markdown(theme.section_head('Trade <span class="g">Block</span>', page=True), unsafe_allow_html=True)
     st.caption(f"Put a player up for trade and say what you'd take, or post what you're looking for. "
                f"Green checks mark the asks you could cover right now; the pill by each name is the "
                f"round he can be kept in for {SEASON + 1}. Deals still happen in Sleeper, and a listing "
@@ -5363,7 +5255,7 @@ def render_mock_draft() -> None:
                 + '</thead><tbody>' + "".join(rows) + '</tbody></table></div>',
                 unsafe_allow_html=True)
     st.caption("**KEEP** = a kept player (occupies that pick) · everyone else = projected "
-               "pick by ADP. **RK** = rookie. Tune the rookie premium above to match "
+               "pick by ADP. **Rookie** = rookie. Tune the rookie premium above to match "
                "how your league really values rookies.")
 
 
