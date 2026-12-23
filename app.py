@@ -963,15 +963,15 @@ def _leaderboard_html(df) -> str:
         rows.append(
             f'<tr{cls}><td class="rk">{r["#"]}</td>'
             f'<td class="pl">{theme.img_tag(r["_pid"])}{r["Player"]} {badge}{rk_badge}'
-            f'<i class="ph">{"Free agent" if is_fa else r["Team"]} &middot; ADP {r["ADP"]}</i></td>'
-            f'<td class="pos"><span class="posdot p-{r["Pos"]}"></span>{r["Pos"]}</td>'
+            f'<i class="ph">{r["Pos"]} &middot; {"Free agent" if is_fa else r["Team"]} &middot; ADP {r["ADP"]}{" &middot; kept" if kept else ""}</i></td>'
+            f'<td class="pos wide"><span class="posdot p-{r["Pos"]}"></span>{r["Pos"]}</td>'
             f'<td class="wide">{team}</td>'
             f'<td class="num wide">{r["Keep Yr"]}</td>'
             f'<td class="num">R{r["Cost Rd"]}</td>'
             f'<td class="num wide">{r["ADP"]}</td>'
             f'<td class="val">{vtxt}</td></tr>'
         )
-    head = ('<tr><th>#</th><th>Player</th><th>Pos</th><th class="wide">Team</th>'
+    head = ('<tr><th>#</th><th>Player</th><th class="wide">Pos</th><th class="wide">Team</th>'
             '<th class="wide">Keep&nbsp;Yr</th><th>Cost</th><th class="wide">ADP</th><th>Value</th></tr>')
     return ('<div class="neonwrap">'
             '<table class="lb lb-value"><thead>' + head + '</thead><tbody>'

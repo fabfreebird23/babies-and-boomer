@@ -165,8 +165,8 @@ def run(s, quick=False):
     s.open(f"?p=inseason&g=history&t=record&me={ME}"); s.see("record", "direct link"); s.tap("live"); s.see("live", "direct link, tap")
     s.press("back"); s.see("record", "direct link, back")
     n = s.length()
-    s.open(f"?p=inseason&g=week&t=lineup&me={ME}"); s.see("matchup", "old link"); s.tap("block"); s.see("block", "old link, tap")
-    s.press("back"); s.see("matchup", "old link, back"); s.press("forward"); s.see("block", "old link, forward")
+    s.open(f"?p=inseason&g=league&t=odds&me={ME}"); s.see("standings", "old link"); s.tap("block"); s.see("block", "old link, tap")
+    s.press("back"); s.see("standings", "old link, back"); s.press("forward"); s.see("block", "old link, forward")
     s.open(""); s.settle(2000); s.see("home", "bare address"); s.tap("standings"); s.press("back"); s.see("home", "bare address, back")
 
 

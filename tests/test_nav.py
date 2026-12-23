@@ -184,7 +184,7 @@ def test_an_old_link_is_corrected_without_a_new_entry():
     """Writing st.query_params makes Streamlit push an entry, and Back would
     land on the old link again."""
     assert not re.search(r"st\.query_params(?:\[[^]]+\](?:, st\.query_params\[[^]]+\])* = |\.update|\.from_dict)", APP)
-    assert nav.config("in_season", 2026, TEAMS, "inseason/week/matchup", "1", was="inseason/week/lineup")["was"]
+    assert nav.config("in_season", 2026, TEAMS, "inseason/league/standings", "1", was="inseason/league/odds")["was"]
     assert "c.was" in JS and "was=OLD_KEY" in APP
 
 
