@@ -12,7 +12,7 @@ from typing import Callable, Dict, List
 
 import pandas as pd
 
-from .. import config
+from .. import config, sleeper
 from ..names import normalize_name
 from .base import AdpRow
 from . import espn, fantasypros, footballguys, draftsharks
@@ -56,6 +56,42 @@ def collect_rows(season: int, scoring: str) -> (List[AdpRow], Dict[str, str]):
                 rows.extend(got)
                 status[key] = st
     return rows, status
+
+
+_SKILL = ("QB", "RB", "WR", "TE")
+
+
+def _sleeper_positions() -> Dict[str, str]:
+    """{normalized name: position} from Sleeper's player map, for players whose
+    ADP source doesn't give one (FootballGuys never does). Same-name players:
+    a skill position on a current team wins. {} if Sleeper is unreachable."""
+    try:
+        players = sleeper.get_players() or {}
+    except Exception:  # noqa: BLE001 — a blank position beats no ADP
+        return {}
+    best: Dict[str, tuple] = {}
+    for p in players.values():
+        pos = p.get("position")
+        nm = normalize_name(p.get("full_name") or f"{p.get('first_name') or ''} {p.get('last_name') or ''}")
+        if not pos or not nm:
+            continue
+        score = (pos in _SKILL, bool(p.get("active")), bool(p.get("team")))
+        if nm not in best or score > best[nm][0]:
+            best[nm] = (score, "DST" if pos == "DEF" else pos)
+    return {nm: pos for nm, (_score, pos) in best.items()}
+
+
+def _fill_positions(df: pd.DataFrame) -> pd.DataFrame:
+    """Give every row a position: its own, else Sleeper's, else ""; never NaN,
+    which prints as "nan"."""
+    if df.empty or "position" not in df.columns:
+        return df
+    df["position"] = df["position"].astype(object).fillna("").astype(str)
+    blank = df["position"] == ""
+    if blank.any():
+        known = _sleeper_positions()
+        df.loc[blank, "position"] = [known.get(normalize_name(str(n)), "") for n in df.loc[blank, "name"]]
+    return df
 
 
 def build(season: int | None = None, scoring: str | None = None) -> pd.DataFrame:
@@ -104,7 +140,7 @@ def build(season: int | None = None, scoring: str | None = None) -> pd.DataFrame
         row.update(src_avg)
         records.append(row)
 
-    df = pd.DataFrame(records)
+    df = _fill_positions(pd.DataFrame(records))
     if not df.empty:
         df = df.sort_values("consensus_adp", na_position="last").reset_index(drop=True)
         df["consensus_rank"] = range(1, len(df) + 1)
@@ -125,12 +161,31 @@ def build(season: int | None = None, scoring: str | None = None) -> pd.DataFrame
     return df
 
 
+def _without_flat_espn(df: pd.DataFrame) -> pd.DataFrame:
+    """A file saved while ESPN's flat out-of-season number was still averaged
+    in, ranked again without it and under today's name keys. Files built since
+    never carry such a column, so this does nothing to them."""
+    if "ESPN" not in df.columns or df["ESPN"].count() < 2 or df["ESPN"].nunique() != 1:
+        return df
+    fixed = [c for c in df.columns if c in ("key", "name_key", "name", "position", "consensus_adp", "n_sources", "consensus_rank")]
+    srcs = [c for c in df.columns if c not in fixed and c != "ESPN"]
+    df = df.dropna(subset=srcs, how="all").drop(columns="ESPN")
+    df["key"] = df["name_key"] = [normalize_name(str(n)) for n in df["name"]]
+    df = df.groupby("name_key", as_index=False, sort=False).agg({c: "first" for c in df.columns if c != "name_key"})
+    pool = [c for c in srcs if c not in AGGREGATE_SOURCES] or srcs
+    df["consensus_adp"] = df[pool].mean(axis=1).fillna(df[srcs].mean(axis=1)).round(2)
+    df["n_sources"] = df[pool].count(axis=1).clip(lower=1)
+    df = df.sort_values("consensus_adp").reset_index(drop=True)
+    df["consensus_rank"] = [float(i + 1) for i in range(len(df))]
+    return df
+
+
 def load(season: int | None = None) -> pd.DataFrame:
     season = season or config.current_season()
     path = config.DATA_DIR / f"adp_{season}.csv"
     if not path.exists():
         return pd.DataFrame()
-    return pd.read_csv(path)
+    return _fill_positions(_without_flat_espn(pd.read_csv(path)))
 
 
 def load_meta(season: int | None = None) -> dict:
@@ -141,12 +196,19 @@ def load_meta(season: int | None = None) -> dict:
     return json.loads(path.read_text())
 
 
+# the longest window the site offers is 30 days; a snapshot is about 25 KB
+KEEP_SNAPSHOTS = 45
+# older than this, the newest snapshot is no longer "now"
+STALE_AFTER_DAYS = 3
+
+
 def _history_path(season: int):
     return config.DATA_DIR / f"adp_history_{season}.json"
 
 
-def snapshot(season: int | None = None, day: str | None = None, keep_days: int = 90) -> int:
-    """Append today's consensus ranks to the ADP history (one entry per day).
+def snapshot(season: int | None = None, day: str | None = None, keep_days: int = KEEP_SNAPSHOTS) -> int:
+    """Append today's consensus ranks to the ADP history (one entry per day,
+    the newest `keep_days` entries kept).
     Returns the number of days now stored."""
     season = season or config.current_season()
     df = load(season)
@@ -174,27 +236,52 @@ def snapshot(season: int | None = None, day: str | None = None, keep_days: int =
     return len(hist)
 
 
-def adp_movement(season: int | None = None, window_days: int = 7) -> dict:
-    """Risers/fallers vs the snapshot ~window_days ago. delta>0 = moved up."""
+def adp_movement(season: int | None = None, window_days: int = 7, today: str | None = None) -> dict:
+    """Risers/fallers between the newest snapshot and the oldest one that is at
+    most `window_days` before it. delta>0 = moved up.
+
+    Both ends are real snapshots inside the window, and the newest must be
+    recent (a day or two can be missed), so a caller may say "last N days";
+    `span` is the days they really cover. Otherwise `moves` is empty, and
+    `latest`/`stale` say why."""
     season = season or config.current_season()
+    none = {"latest": None, "prior": None, "span": 0, "stale": False, "moves": []}
     path = _history_path(season)
     if not path.exists():
-        return {"days": [], "moves": []}
+        return none
     hist = json.loads(path.read_text())
     days = sorted(hist)
-    if len(days) < 2:
-        return {"days": days, "moves": []}
+    if not days:
+        return none
     latest = days[-1]
-    cutoff = (dt.date.fromisoformat(latest) - dt.timedelta(days=window_days)).isoformat()
-    prior = next((d for d in days if d >= cutoff and d != latest), days[0])
-    cur, old = hist[latest], hist[prior]
+    date = dt.date.fromisoformat
+    age = (date(today) if today else dt.date.today()) - date(latest)
+    if age.days > STALE_AFTER_DAYS:
+        return {**none, "latest": latest, "stale": True}
+    prior = next(d for d in days if (date(latest) - date(d)).days <= window_days)
+    if prior == latest:
+        return {**none, "latest": latest}
+
+    def canon(day: dict) -> dict:
+        """One entry per player under today's name keys (an old snapshot can
+        hold him twice, under two spellings: the better rank is the real one)."""
+        out: dict = {}
+        for rank, name, pos in day.values():
+            k = normalize_name(name)
+            if k not in out or rank < out[k][0]:
+                out[k] = [rank, name, "" if pos == "nan" else pos]
+        return out
+
+    cur, old = canon(hist[latest]), canon(hist[prior])
     moves = []
     for nm, val in cur.items():
-        if nm in old:
+        # no position back then = the merge hadn't matched him across sources,
+        # so his rank that day (Ken Walker, #1) isn't one to compare with
+        if nm in old and (old[nm][2] or not val[2]):
             now_r, was_r = val[0], old[nm][0]
             moves.append({"name": val[1], "pos": val[2], "now": now_r, "was": was_r,
                           "delta": was_r - now_r})
-    return {"latest": latest, "prior": prior, "moves": moves}
+    return {"latest": latest, "prior": prior, "span": (date(latest) - date(prior)).days, "stale": False, "moves": moves}
 
 
 def adp_lookup(season: int | None = None) -> Dict[str, float]:
